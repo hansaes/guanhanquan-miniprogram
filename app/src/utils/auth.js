@@ -81,7 +81,7 @@ export function goLogin(target = currentUrl()) {
 }
 
 export function requireLogin(target) {
-  if (isLoggedIn()) return true
+  if (isLoggedIn() && session.userInfo.needsProfile !== true) return true
   goLogin(target)
   return false
 }

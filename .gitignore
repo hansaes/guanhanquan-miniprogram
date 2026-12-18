@@ -6,10 +6,12 @@ package-lock.json.bak
 app/dist/
 app/unpackage/
 admin/dist/
+admin/dist-debug/
 admin/.vite/
 cloudfunctions/**/node_modules/
 
 # 本地联调
+/.local/
 .env
 .env.local
 .env.*.local

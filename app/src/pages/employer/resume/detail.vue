@@ -147,15 +147,16 @@
     
     <!-- 底部操作按钮 -->
     <view class="bottom-actions">
-      <view class="action-btn recommend" @tap="callWorker">
-        <text>拨打电话</text>
-      </view>
+      <button class="action-btn recommend" :disabled="contacting || !resumeInfo.contactAvailable" :loading="contacting" @tap="callWorker">
+        {{ !resumeInfo.contactAvailable ? '暂未开放联系方式' : resumeInfo.contactUnlocked ? '拨打电话' : '查看电话 · ' + resumeInfo.unlockCost + '积分' }}
+      </button>
     </view>
   </view>
 </template>
 
 <script>
 import API from '@/api/index.js'
+import { contactWorker } from '@/utils/worker-contact'
 
 export default {
   data() {
@@ -163,6 +164,7 @@ export default {
       id: '',
       resumeInfo: {},
       loading: true,
+      contacting: false,
       isCollected: false
     }
   },
@@ -221,12 +223,14 @@ export default {
     shareResume() {
       uni.showToast({ title: '请使用右上角分享', icon: 'none' })
     },
-    callWorker() {
-      const phone = this.resumeInfo.phone || ''
-      if (!phone || phone.indexOf('*') >= 0) {
-        return uni.showToast({ title: '请先完成企业认证后查看联系方式', icon: 'none' })
-      }
-      uni.makePhoneCall({ phoneNumber: phone })
+    async callWorker() {
+      if (this.contacting) return
+      this.contacting = true
+      try {
+        const contact = await contactWorker(this.resumeInfo)
+        if (contact) Object.assign(this.resumeInfo, contact, { phone: contact.contactPhone })
+      } catch (e) { /* 请求层展示错误 */ }
+      finally { this.contacting = false }
     },
     
 
@@ -525,4 +529,4 @@ export default {
     }
   }
 }
-</style> 
+</style>

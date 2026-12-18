@@ -6,9 +6,8 @@ export default [
     children: [
       { path: "/jobs", name: "Jobs", component: () => import("@/views/guanhanquan/Jobs.vue"), meta: { title: "招工审核" } },
       { path: "/resumes", name: "Resumes", component: () => import("@/views/guanhanquan/Resumes.vue"), meta: { title: "简历审核" } },
-      { path: "/verifications", name: "Verifications", component: () => import("@/views/guanhanquan/Verifications.vue"), meta: { title: "认证审核" } },
+      { path: "/verifications", name: "Verifications", component: () => import("@/views/guanhanquan/Verifications.vue"), meta: { title: "企业认证" } },
       { path: "/reports", name: "Reports", component: () => import("@/views/guanhanquan/Reports.vue"), meta: { title: "举报处理" } },
-      { path: "/appeals", name: "Appeals", component: () => import("@/views/guanhanquan/Appeals.vue"), meta: { title: "黑名单申诉" } }
     ]
   },
   {
@@ -26,16 +25,7 @@ export default [
     meta: { title: "用户与服务", icon: "ri/group-line", rank: 3 },
     children: [
       { path: "/users", name: "Users", component: () => import("@/views/guanhanquan/Users.vue"), meta: { title: "用户管理" } },
-      { path: "/blacklist", name: "Blacklist", component: () => import("@/views/guanhanquan/Blacklist.vue"), meta: { title: "黑老板库" } },
       { path: "/feedback", name: "Feedback", component: () => import("@/views/guanhanquan/Feedback.vue"), meta: { title: "客服反馈" } }
-    ]
-  },
-  {
-    path: "/products", name: "Products", component: Layout, redirect: "/trainings",
-    meta: { title: "产品管理", icon: "ri/store-2-line", rank: 4 },
-    children: [
-      { path: "/trainings", name: "Trainings", component: () => import("@/views/guanhanquan/Products.vue"), meta: { title: "培训课程", productKind: "trainings" } },
-      { path: "/insurances", name: "Insurances", component: () => import("@/views/guanhanquan/Products.vue"), meta: { title: "保险产品", productKind: "insurances" } }
     ]
   },
   {

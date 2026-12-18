@@ -6,14 +6,15 @@ const PRODUCTS = {
   insurances: { fields: ['name', 'price', 'coverage', 'intro', 'enabled'], required: ['name', 'coverage'], text: { name: 100, coverage: 500, intro: 2000 } }
 }
 const SETTINGS = [
-  ['contactCost', '查看电话', 5, 0, 100000, '积分'],
-  ['topCost', '招工置顶', 30, 0, 100000, '积分'],
+  ['contactCost', '查看电话', 5, 1, 100000, '积分'],
+  ['topCost', '招工置顶（每天）', 30, 0, 100000, '积分'],
   ['refreshCost', '招工刷新', 5, 0, 100000, '积分'],
-  ['signInPoints', '每日签到奖励', 2, 0, 10000, '积分'],
+  ['signInPoints', '每日签到奖励', 10, 0, 10000, '积分'],
   ['profileTaskPoints', '完善资料奖励', 5, 0, 10000, '积分'],
-  ['blacklistQueryCost', '信用查询', 0, 0, 100000, '积分'],
-  ['topDays', '置顶有效期', 7, 1, 365, '天'],
-  ['jobValidDays', '默认招工有效期', 7, 1, 365, '天']
+  ['topDays', '单次置顶天数上限', 7, 1, 365, '天'],
+  ['jobValidDays', '默认招工有效期', 7, 1, 365, '天'],
+  ['reportWindowMinutes', '举报统计时间', 60, 1, 10080, '分钟'],
+  ['reportThreshold', '自动隐藏举报人数', 3, 1, 100, '人']
 ]
 
 function validObject(value) {

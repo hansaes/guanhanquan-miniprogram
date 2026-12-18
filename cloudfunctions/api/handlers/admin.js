@@ -52,7 +52,7 @@ exports.login = async (ctx) => {
     // 首次部署引导：仅在 admins 为空且配置了 ADMIN_INIT_PASSWORD 时创建
     const total = (await L.db().collection('admins').count()).total
     const initPwd = process.env.ADMIN_INIT_PASSWORD || ''
-    if (total === 0 && initPwd && username === 'admin') {
+    if (total === 0 && initPwd && username === (process.env.ADMIN_INIT_USERNAME || 'admin')) {
       if (password !== initPwd) {
         recordFail(username, now)
         return L.fail('账号或密码错误')
@@ -116,15 +116,13 @@ exports.overview = async () => {
     users: await count('users'),
     jobs: {
       total: await count('jobs'),
-      pending: await count('jobs', { status: 0 }),
+      pending: await count('jobs', { status: L.cmd().in([0, 6, 7]) }),
       online: await count('jobs', { status: 1 }),
       expired: await count('jobs', { status: 3 }),
       rejected: await count('jobs', { status: 4 })
     },
     applications: await count('applications'),
-    blacklistPending: await count('blacklist', { status: 0 }),
     reportsPending: await count('reports', { status: 0 }),
-    realNamePending: await count('users', { realNameStatus: 0 }),
     enterprisePending: await count('users', { enterpriseStatus: 0 }),
     resumePending: await count('resumes', { reviewStatus: 0 }),
     today: {
@@ -172,21 +170,56 @@ async function distribution() {
 
 exports.jobs = async (ctx) => {
   const { page, pageSize, skip } = L.pager(ctx.data)
-  const w = {}
+  let w = {}
   if (ctx.data.status !== undefined && ctx.data.status !== '') w.status = Number(ctx.data.status)
-  if (ctx.data.keyword) w.title = L.db().RegExp({ regexp: String(ctx.data.keyword), options: 'i' })
+  if (ctx.data.keyword) w = L.withKeyword(w, ['title', 'intro', 'workArea', 'employerName'], ctx.data.keyword)
   const coll = L.db().collection('jobs').where(w)
   const total = (await coll.count()).total
   const res = await coll.orderBy('createdAt', 'desc').skip(skip).limit(pageSize).get()
   return L.ok(L.listResult(res.data.map((j) => ({
-    id: j._id, title: j.title, salary: j.salary, salaryUnit: j.salaryUnit || 1,
-    workArea: j.workArea, contactName: j.contactName, status: j.status,
+    id: j._id, title: require('../job-post').title(j), salary: j.salary, salaryUnit: j.salaryUnit || 1,
+    workArea: j.workArea, contactName: j.contactName, status: j.status, contentFormat: j.contentFormat || 'structured',
     rejectReason: j.rejectReason || '', ownerOpenid: j.ownerOpenid,
     createdAt: j.createdAt, expireAt: j.expireAt || 0, version: j.version || 1
   })), total, page, pageSize))
 }
 
+exports.jobDetail = async (ctx) => {
+  const res = await L.db().collection('jobs').doc(ctx.params.id).get().catch(() => null)
+  if (!res?.data) return L.fail('招工信息不存在', 404)
+  const job = res.data
+  const owners = await L.db().collection('users').where({ _openid: job.ownerOpenid }).limit(1).get()
+  const owner = owners.data[0]
+  const reports = (await L.db().collection('reports').where({ jobId: job._id }).orderBy('createdAt', 'desc').limit(100).get()).data
+  const evidenceUrls = await tempUrlMap(ctx, reports.flatMap(row => row.evidence || []))
+  const fields = ['title', 'intro', 'categoryId', 'salary', 'salaryUnit', 'duration', 'workArea', 'workAddress', 'ageLimit', 'minAge', 'maxAge', 'certificateReq', 'techReq', 'otherReq', 'payType', 'accommodation', 'travelReimburse', 'otherBenefits', 'contactName', 'wechatSame', 'isUrgent', 'isTop', 'status', 'rejectReason', 'createdAt', 'updatedAt', 'expireAt', 'viewCount', 'applyCount', 'version', 'reportHiddenAt', 'deletionRequestedAt']
+  return L.ok({
+    id: job._id,
+    durationUnit: job.durationUnit,
+    durationValue: job.durationValue,
+    experienceReq: job.experienceReq,
+    medicalExamCost: job.medicalExamCost,
+    criminalRecordReq: job.criminalRecordReq,
+    workLanguage: job.workLanguage,
+    contactFree: job.contactFree === true,
+    lastMiniAdminOperation: job.lastMiniAdminOperation || null,
+    contactAccessOperation: job.contactAccessOperation || null,
+    reports: reports.map(row => ({ id: row._id, reportType: row.reportType, reason: row.reason, status: row.status, handleRemark: row.handleRemark || '', createdAt: row.createdAt, evidenceUrls: (row.evidence || []).map(id => evidenceUrls[id] || '').filter(Boolean) })),
+    ...Object.fromEntries(fields.map(key => [key, job[key]])),
+    contentFormat: job.contentFormat || 'structured',
+    intro: require('../job-post').body(job, true),
+    title: require('../job-post').title(job),
+    workArea: require('../job-post').text(job, 'workArea'),
+    images: await require('../job-post').images(ctx, job.images || []),
+    contactViewCount: (await L.db().collection('unlocks').where({ jobId: job._id }).count()).total,
+    pendingReportCount: (await L.db().collection('reports').where({ jobId: job._id, status: L.cmd().in([0, 1]) }).count()).total,
+    ...require('../job-post').contacts(job),
+    owner: owner ? { id: owner._id, nickname: owner.nickname, userType: owner.userType, phone: owner.phone, status: owner.status || 0 } : null
+  })
+}
+
 exports.reviewJob = async (ctx) => {
+  if (typeof ctx.data?.pass !== 'boolean') return L.fail('审核结果无效')
   const pass = !!(ctx.data && ctx.data.pass)
   const patch = {
     updatedAt: Date.now(),
@@ -196,39 +229,34 @@ exports.reviewJob = async (ctx) => {
   const res = await L.db().collection('jobs').doc(ctx.params.id).get().catch(() => null)
   if (!res || !res.data) return L.fail('招工信息不存在', 404)
 
+  const job = res.data
+  if ((!([0, 6, 7].includes(job.status) || (!pass && [1, 2, 3].includes(job.status)))) || Number(ctx.data.expectedVersion) !== Number(job.version || 1)) return L.fail('岗位内容或状态已变化，请刷新后重新审核', 409)
+  if (!pass && !String(ctx.data.reason || '').trim()) return L.fail('请填写驳回原因')
+  if (job.status === 7) {
+    if (pass) {
+      const records = await L.db().collection('wallet').where({ businessId: job._id }).limit(1000).get()
+      for (const record of records.data) {
+        if (['查看联系方式', '置顶', '置顶退还', '刷新'].includes(record.businessType) && !record.relatedSnapshot) {
+          await L.db().collection('wallet').doc(record._id).update({ data: { relatedSnapshot: { ...require('../finance-context').snapshot('job', job), source: 'deletion' } } })
+        }
+      }
+      await L.db().collection('jobs').doc(job._id).remove()
+    }
+    else await L.db().collection('jobs').doc(job._id).update({ data: { ...patch, status: 0 } })
+    await L.db().collection('notifications').add({ data: { openid: job.ownerOpenid, title: pass ? '招工信息已删除' : '删除申请未通过', content: pass ? `「${job.title}」已彻底删除。` : `「${job.title}」保持隐藏，需重新审核：${ctx.data.reason}`, type: 2, isRead: false, createdAt: Date.now() } })
+    return L.ok({ id: job._id, status: pass ? 5 : 0, topApplied: false, topFailed: false })
+  }
+  if (pass && Number(job.expireAt) <= Date.now()) return L.fail('岗位已过期，请编辑后重新提交', 409)
+  if (job.status === 6) await L.db().collection('reports').where({ jobId: job._id, status: L.cmd().in([0, 1]) }).update({ data: { status: pass ? 3 : 2, handleRemark: pass ? '岗位审核通过，恢复展示' : ctx.data.reason, handlerId: ctx.admin.adminId, handleTime: Date.now() } })
+  if (pass) {
+    const owners = await L.db().collection('users').where({ _openid: res.data.ownerOpenid }).limit(1).get()
+    if (!owners.data[0] || owners.data[0].status === 1) return L.fail('发布者已被拉黑，不能上架岗位', 403)
+  }
+
   await L.db().collection('jobs').doc(ctx.params.id).update({ data: patch })
 
-  // 发布时勾选“审核通过后置顶”：审核通过后按当前积分配置扣分并置顶
-  let topApplied = false
-  let topFailed = false
-  if (pass && res.data.requestTop) {
-    const ownerRes = await L.db().collection('users')
-      .where({ _openid: res.data.ownerOpenid }).limit(1).get()
-    const owner = ownerRes.data[0]
-    const cost = Number(await L.getConfig('topCost', 30))
-    const days = Number(await L.getConfig('topDays', 7))
-    if (owner) {
-      const upd = await L.db().collection('users')
-        .where({ _id: owner._id, points: L.cmd().gte(cost) })
-        .update({ data: { points: L.cmd().inc(-cost) } })
-      if (upd.stats && upd.stats.updated === 1) {
-        const now = Date.now()
-        await L.db().collection('jobs').doc(ctx.params.id).update({
-          data: { isTop: true, topExpireAt: now + days * DAY, requestTop: false }
-        })
-        await L.db().collection('wallet').add({
-          data: {
-            openid: res.data.ownerOpenid, type: 2, amount: -cost,
-            businessType: '置顶', businessId: ctx.params.id,
-            remark: res.data.title, createdAt: now
-          }
-        })
-        topApplied = true
-      } else {
-        topFailed = true
-      }
-    }
-  }
+  const topApplied = false, topFailed = false
+  if (job.requestTop) await L.db().collection('jobs').doc(job._id).update({ data: { requestTop: false } })
 
   await L.db().collection('notifications').add({
     data: {
@@ -245,50 +273,69 @@ exports.reviewJob = async (ctx) => {
 
 exports.users = async (ctx) => {
   const { page, pageSize, skip } = L.pager(ctx.data)
-  let w = {}
-  if (ctx.data.keyword) {
-    w = L.withKeyword(w, ['nickname', 'phone'], ctx.data.keyword)
-  }
+  const w = require('../user-export').userFilter(ctx.data)
   const coll = L.db().collection('users').where(w)
   const total = (await coll.count()).total
   const res = await coll.orderBy('createdAt', 'desc').skip(skip).limit(pageSize).get()
+  const categories = await require('./categories').loadCategories()
   return L.ok(L.listResult(res.data.map((u) => ({
     id: u._id,
     nickname: u.nickname,
     phone: L.maskPhone(u.phone),
+    ...require('../user-profile').fields(u),
+    jobTypeNames: require('../user-profile').names(u, categories),
     userType: u.userType,
     points: u.points || 0,
     balance: u.balance || 0,
     status: u.status || 0,
-    realNameStatus: u.realNameStatus !== undefined ? u.realNameStatus : (u.realNameVerified ? 1 : -1),
     enterpriseStatus: u.enterpriseStatus !== undefined ? u.enterpriseStatus : (u.enterpriseVerified ? 1 : -1),
     enterpriseName: (u.enterprise && u.enterprise.companyName) || '',
     createdAt: u.createdAt
   })), total, page, pageSize))
 }
 
+exports.exportUsers = require('../user-export').exportUsers
+
+exports.setMiniAdmin = async ctx => {
+  if (typeof ctx.data.enabled !== 'boolean') return L.fail('管理员权限设置无效')
+  const found = await L.db().collection('users').doc(ctx.params.id).get().catch(() => null)
+  if (!found?.data) return L.fail('用户不存在', 404)
+  if (ctx.data.enabled && found.data.status === 1) return L.fail('被拉黑的用户不能设为管理员', 409)
+  await L.db().collection('users').doc(ctx.params.id).update({ data: {
+    isMiniAdmin: ctx.data.enabled, miniAdminChangedBy: ctx.admin.adminId,
+    miniAdminChangedAt: Date.now(), updatedAt: Date.now()
+  } })
+  return L.ok({ id: ctx.params.id, isMiniAdmin: ctx.data.enabled })
+}
+
 exports.userDetail = async (ctx) => {
   const res = await L.db().collection('users').doc(ctx.params.id).get().catch(() => null)
   if (!res || !res.data) return L.fail('用户不存在', 404)
   const u = res.data
+  const categories = await require('./categories').loadCategories()
   const db = L.db()
   const [jobs, apps, records] = await Promise.all([
     db.collection('jobs').where({ ownerOpenid: u._openid }).count(),
     db.collection('applications').where({ workerOpenid: u._openid }).count(),
     db.collection('wallet').where({ openid: u._openid }).orderBy('createdAt', 'desc').limit(10).get()
   ])
+  const recentJobs = await db.collection('jobs').where({ ownerOpenid: u._openid }).orderBy('createdAt', 'desc').limit(10).get()
+  const recentApplications = await db.collection('applications').where({ workerOpenid: u._openid }).orderBy('createdAt', 'desc').limit(10).get()
   return L.ok({
     id: u._id,
     openid: u._openid,
     nickname: u.nickname,
-    phone: L.maskPhone(u.phone),
+    phone: u.phone || '',
+    ...require('../user-profile').fields(u),
+    jobTypeNames: require('../user-profile').names(u, categories),
     userType: u.userType,
     points: u.points || 0,
     balance: u.balance || 0,
     status: u.status || 0,
-    realName: u.realName || '',
-    idCardMasked: u.idCardMasked || '',
-    realNameStatus: u.realNameStatus !== undefined ? u.realNameStatus : (u.realNameVerified ? 1 : -1),
+    avatar: u.avatar || '', city: u.city || '', intro: u.intro || '',
+    banReason: u.banReason || '', bannedAt: u.bannedAt || 0,
+    jobs: recentJobs.data.map(j => ({ id: j._id, title: require('../job-post').title(j), intro: require('../job-post').body(j), workArea: require('../job-post').text(j, 'workArea'), salary: j.salary, status: j.status, createdAt: j.createdAt })),
+    applications: recentApplications.data.map(a => ({ id: a._id, jobId: a.jobId, jobTitle: a.jobTitle, status: a.status, coverLetter: a.coverLetter || '', createdAt: a.createdAt })),
     enterprise: u.enterprise || null,
     enterpriseStatus: u.enterpriseStatus !== undefined ? u.enterpriseStatus : (u.enterpriseVerified ? 1 : -1),
     showPhone: u.showPhone !== false,
@@ -305,13 +352,19 @@ exports.userDetail = async (ctx) => {
 exports.setUserStatus = async (ctx) => {
   const status = Number(ctx.data.status)
   if (![0, 1].includes(status)) return L.fail('状态值不合法')
-  await L.db().collection('users').doc(ctx.params.id).update({ data: { status, updatedAt: Date.now() } })
+  const record = await L.db().collection('users').doc(ctx.params.id).get().catch(() => null)
+  if (!record?.data) return L.fail('用户不存在', 404)
+  const reason = String(ctx.data.reason || '').trim()
+  if (status === 1 && (!reason || reason.length > 300)) return L.fail('请填写1–300字的拉黑原因')
+  await L.db().collection('users').doc(ctx.params.id).update({ data: { status, ...(status === 1 ? { isMiniAdmin: false } : {}), banReason: status === 1 ? reason : '', bannedAt: status === 1 ? Date.now() : 0, updatedAt: Date.now() } })
+  if (status === 1) await L.db().collection('jobs').where({ ownerOpenid: record.data._openid, status: 1 }).update({ data: { status: 2, isTop: false, updatedAt: Date.now() } })
   return L.ok({ id: ctx.params.id, status })
 }
 
 /* ---------- 实名 / 企业认证审核 ---------- */
 exports.verifications = async (ctx) => {
-  const type = ctx.data.type === 'enterprise' ? 'enterprise' : 'real'
+  if (ctx.data.type && ctx.data.type !== 'enterprise') return L.fail('接口不存在', 404)
+  const type = 'enterprise'
   const status = ctx.data.status === undefined ? 0 : Number(ctx.data.status)
   const { page, pageSize, skip } = L.pager(ctx.data)
   const field = type === 'enterprise' ? 'enterpriseStatus' : 'realNameStatus'
@@ -337,7 +390,8 @@ exports.verifications = async (ctx) => {
 }
 
 exports.reviewVerification = async (ctx) => {
-  const type = ctx.data.type === 'enterprise' ? 'enterprise' : 'real'
+  if (ctx.data.type !== 'enterprise') return L.fail('接口不存在', 404)
+  const type = 'enterprise'
   const pass = !!(ctx.data && ctx.data.pass)
   const reason = String((ctx.data && ctx.data.reason) || '')
   const res = await L.db().collection('users').doc(ctx.params.id).get().catch(() => null)
@@ -443,15 +497,24 @@ exports.reports = async (ctx) => {
   const { page, pageSize, skip } = L.pager(ctx.data)
   const w = {}
   if (ctx.data.status !== undefined && ctx.data.status !== '') w.status = Number(ctx.data.status)
+  if (ctx.data.reportType !== undefined && ctx.data.reportType !== '') {
+    const type = Number(ctx.data.reportType)
+    if (type !== 6 && !(await require('./content').load()).dictionaries.reportTypes.some(item => item.value === type)) return L.fail('举报类型无效')
+    w.reportType = type
+  }
   const coll = L.db().collection('reports').where(w)
   const total = (await coll.count()).total
   const res = await coll.orderBy('createdAt', 'desc').skip(skip).limit(pageSize).get()
   const urls = await tempUrlMap(ctx, res.data.flatMap((r) => r.evidence || []))
+  const jobIds = [...new Set(res.data.map(r => r.jobId).filter(Boolean))]
+  const jobs = jobIds.length ? (await L.db().collection('jobs').where({ _id: L.cmd().in(jobIds) }).limit(jobIds.length).get()).data : []
+  const jobsById = new Map(jobs.map(job => [job._id, job]))
   return L.ok(L.listResult(res.data.map((r) => ({
-    id: r._id, jobId: r.jobId, bossPhone: r.bossPhone, reportType: r.reportType,
+    id: r._id, jobId: r.jobId || r.originalJobId, jobDeleted: !r.jobId, bossPhone: r.bossPhone, reportType: r.reportType,
+    jobTitle: jobsById.get(r.jobId)?.title || '', jobStatus: jobsById.get(r.jobId)?.status,
     reason: r.reason, evidence: r.evidence || [],
-    evidenceUrls: (r.evidence || []).map((id) => urls[id] || ''),
-    status: r.status, createdAt: r.createdAt
+    evidenceUrls: (r.evidence || []).map((id) => urls[id] || '').filter(Boolean),
+    status: r.status, handleRemark: r.handleRemark || '', handleTime: r.handleTime || 0, createdAt: r.createdAt
   })), total, page, pageSize))
 }
 
@@ -462,6 +525,13 @@ exports.handleReport = async (ctx) => {
   const res = await L.db().collection('reports').doc(ctx.params.id).get().catch(() => null)
   if (!res || !res.data) return L.fail('举报记录不存在', 404)
   const report = res.data
+  if (report.jobId) {
+    const linked = await L.db().collection('jobs').doc(report.jobId).get().catch(() => null)
+    if (linked?.data?.status === 6) return L.fail('该岗位已触发举报隐藏，请在招工审核中统一审核岗位及举报', 409)
+    if (status === 2 && linked?.data && [0, 1, 2].includes(linked.data.status)) {
+      await L.db().collection('jobs').doc(report.jobId).update({ data: { status: 6, isTop: false, reportHiddenAt: Date.now(), updatedAt: Date.now() } })
+    }
+  }
   if (report.reportType === 6) {
     if ([2, 3].includes(status)) return require('./management').reviewAppeal(ctx)
     if (![0, 1].includes(report.status)) return L.fail('该申诉已审核，请刷新列表', 409)
@@ -509,21 +579,24 @@ exports.handleReport = async (ctx) => {
 /* ---------- 公告 ---------- */
 exports.announcements = async () => {
   const res = await L.db().collection('announcements').orderBy('createdAt', 'desc').limit(100).get()
-  return L.ok(res.data)
+  return L.ok(res.data.map(row => ({ ...row, id: row._id })))
 }
 
 exports.saveAnnouncement = async (ctx) => {
   const d = ctx.data || {}
-  if (!d.title || !d.content) return L.fail('请填写标题和内容')
+  if (typeof d.title !== 'string' || !d.title.trim() || d.title.length > 50 || typeof d.content !== 'string' || !d.content.trim() || d.content.length > 2000) return L.fail('请填写标题（最多 50 字）和内容（最多 2000 字）')
+  if ((d.pinned !== undefined && typeof d.pinned !== 'boolean') || (d.enabled !== undefined && typeof d.enabled !== 'boolean')) return L.fail('状态值不合法')
+  if (d.id !== undefined && (typeof d.id !== 'string' || d.id.length > 128)) return L.fail('公告标识不合法')
   const doc = {
-    title: String(d.title).slice(0, 50),
-    content: String(d.content).slice(0, 2000),
+    title: d.title.trim(),
+    content: d.content.trim(),
     pinned: !!d.pinned,
     enabled: d.enabled !== false,
     updatedAt: Date.now()
   }
   if (d.id) {
-    await L.db().collection('announcements').doc(d.id).update({ data: doc })
+    const result = await L.db().collection('announcements').doc(d.id).update({ data: doc })
+    if (!result.stats?.updated) return L.fail('公告不存在', 404)
     return L.ok({ id: d.id })
   }
   const add = await L.db().collection('announcements').add({
@@ -533,18 +606,24 @@ exports.saveAnnouncement = async (ctx) => {
 }
 
 exports.deleteAnnouncement = async (ctx) => {
-  await L.db().collection('announcements').doc(ctx.params.id).remove()
+  const result = await L.db().collection('announcements').doc(ctx.params.id).remove()
+  if (!result.stats?.removed) return L.fail('公告不存在', 404)
   return L.ok({ id: ctx.params.id })
 }
 
 exports.banners = async () => {
   const res = await L.db().collection('banners').orderBy('sort', 'asc').limit(50).get()
-  return L.ok(res.data)
+  return L.ok(res.data.map(row => ({ ...row, id: row._id })))
 }
 
 exports.saveBanner = async (ctx) => {
   const d = ctx.data || {}
-  if (!d.imageUrl) return L.fail('缺少图片地址')
+  if (typeof d.imageUrl !== 'string' || d.imageUrl.length > 2000 || !/^(https:\/\/[^\s]+|cloud:\/\/[^\s]+|ghq:\/\/[0-9a-f-]{36}|\/static\/[^\s]+)$/.test(d.imageUrl)) return L.fail('请上传图片或填写有效的 HTTPS 图片地址')
+  if (d.title !== undefined && (typeof d.title !== 'string' || d.title.length > 100)) return L.fail('标题最多 100 字')
+  if (d.link !== undefined && (typeof d.link !== 'string' || d.link.length > 500 || (d.link && !/^\/pages\/[A-Za-z0-9_/-]+(?:\?[^\s]*)?$/.test(d.link)))) return L.fail('跳转链接需为 /pages/ 开头的小程序页面路径')
+  if (d.sort !== undefined && (!Number.isSafeInteger(d.sort) || d.sort < 0 || d.sort > 100000)) return L.fail('排序需为 0 至 100000 的整数')
+  if (d.enabled !== undefined && typeof d.enabled !== 'boolean') return L.fail('状态值不合法')
+  if (d.id !== undefined && (typeof d.id !== 'string' || d.id.length > 128)) return L.fail('轮播图标识不合法')
   const doc = {
     imageUrl: d.imageUrl,
     link: d.link || '',
@@ -554,7 +633,8 @@ exports.saveBanner = async (ctx) => {
     updatedAt: Date.now()
   }
   if (d.id) {
-    await L.db().collection('banners').doc(d.id).update({ data: doc })
+    const result = await L.db().collection('banners').doc(d.id).update({ data: doc })
+    if (!result.stats?.updated) return L.fail('轮播图不存在', 404)
     return L.ok({ id: d.id })
   }
   const add = await L.db().collection('banners').add({ data: Object.assign(doc, { createdAt: Date.now() }) })
@@ -562,7 +642,8 @@ exports.saveBanner = async (ctx) => {
 }
 
 exports.deleteBanner = async (ctx) => {
-  await L.db().collection('banners').doc(ctx.params.id).remove()
+  const result = await L.db().collection('banners').doc(ctx.params.id).remove()
+  if (!result.stats?.removed) return L.fail('轮播图不存在', 404)
   return L.ok({ id: ctx.params.id })
 }
 

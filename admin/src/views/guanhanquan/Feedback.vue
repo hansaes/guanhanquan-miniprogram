@@ -13,7 +13,7 @@
       <el-button type="primary" @click="load">查询</el-button>
     </el-form>
 
-    <el-table :data="rows" v-loading="loading" border stripe>
+    <business-table export-name="意见反馈" :export-columns="exportColumns" :data="rows" :loading="loading" border stripe>
       <el-table-column label="类型" width="110">
         <template #default="{ row }">{{ typeText(row.type) }}</template>
       </el-table-column>
@@ -30,13 +30,13 @@
       <el-table-column label="提交时间" width="170">
         <template #default="{ row }">{{ fmt(row.createdAt) }}</template>
       </el-table-column>
-      <el-table-column label="操作" width="160" fixed="right">
+      <el-table-column label="操作" class-name="table-actions" width="160" fixed="right">
         <template #default="{ row }">
           <el-button size="small" type="primary" @click="handle(row, 1)">处理中</el-button>
           <el-button size="small" type="success" @click="handle(row, 2)">已处理</el-button>
         </template>
       </el-table-column>
-    </el-table>
+    </business-table>
 
     <el-pagination v-model:current-page="query.page" :page-size="query.pageSize" :total="total"
       layout="total, prev, pager, next" style="margin-top: 16px" @current-change="load" />
@@ -47,7 +47,10 @@
 import { reactive, ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import api from '@/api/guanhanquan'
+import BusinessTable from '@/components/BusinessTable.vue'
+import { exportDate } from '@/utils/table-export'
 
+const exportColumns = [ ['记录ID','id'], ['类型',row => typeText(row.type)], ['内容','content'], ['联系方式','contact'], ['凭证数量',row => (row.images || []).length], ['状态',row => statusText(row.status)], ['提交时间',row => exportDate(row.createdAt)] ].map(([label, value]) => ({ label, value }))
 const rows = ref([])
 const total = ref(0)
 const loading = ref(false)

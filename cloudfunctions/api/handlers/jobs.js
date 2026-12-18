@@ -1,4 +1,8 @@
 const L = require('../lib')
+const { jobContent, jobConditions } = require('../job-input')
+const { load: loadContent } = require('./content')
+const post = require('../job-post')
+const { isMiniAdmin, operation } = require('../mini-admin')
 
 const JOB_FIELDS = [
   'title', 'categoryId', 'jobType', 'salary', 'salaryUnit', 'workArea', 'workAddress',
@@ -20,12 +24,15 @@ function pick(data) {
 function brief(job, now = Date.now()) {
   return {
     id: job._id,
-    title: job.title,
+    contentFormat: job.contentFormat || 'structured',
+    intro: post.body(job),
+    images: job.images || [],
+    title: post.title(job),
     categoryId: job.categoryId,
     jobType: job.jobType,
     salary: job.salary,
     salaryUnit: job.salaryUnit || 1,
-    workArea: job.workArea,
+    workArea: post.text(job, 'workArea'),
     workAddress: job.workAddress || '',
     certificateReq: job.certificateReq || '',
     accommodation: job.accommodation,
@@ -69,24 +76,30 @@ async function sweepExpired() {
 
 exports.create = async (ctx) => {
   const d = ctx.data || {}
+  const isPost = d.contentFormat === 'post'
+  const content = isPost ? post.normalize(d, {}, ctx.user, ctx.isHttp) : jobContent(d)
+  if (content.error) return L.fail(content.error)
   const required = ['title', 'categoryId', 'salary', 'workArea', 'contactName', 'contactPhone']
-  for (const k of required) {
+  for (const k of isPost ? [] : required) {
     if (k === 'salary' && Number(d.salaryUnit) === 4) continue
     if (!d[k]) return L.fail('缺少必填项：' + k)
   }
+  const conditions = isPost ? {} : jobConditions(d, {}, (await loadContent()).dictionaries)
+  if (conditions.error) return L.fail(conditions.error)
   const allowedDays = [7, 15, 30]
   const requested = parseInt(d.validDays, 10)
   const days = allowedDays.indexOf(requested) >= 0
     ? requested
     : (parseInt(await L.getConfig('jobValidDays', 7), 10) || 7)
   const now = Date.now()
-  const job = Object.assign(pick(d), {
+  const job = Object.assign(pick(d), content, conditions, {
     ownerOpenid: ctx.openid,
     employerName: ctx.user.enterprise && ctx.user.enterprise.companyName || ctx.user.nickname || '',
     employerVerified: !!ctx.user.enterpriseVerified,
-    contactPhoneEnc: L.encryptText(d.contactPhone),
+    employerAvatar: ctx.user.avatar || '',
+    contactPhoneEnc: isPost ? content.contactPhoneEnc : L.encryptText(d.contactPhone),
     isTop: false,
-    requestTop: !!d.requestTop,
+    requestTop: false,
     status: 0, // 0 待审核 1 通过 2 下架 3 过期 4 拒绝
     rejectReason: '',
     viewCount: 0,
@@ -95,9 +108,6 @@ exports.create = async (ctx) => {
     priorityAt: now,
     updatedAt: now,
     expireAt: now + days * DAY
-  })
-  await L.db().collection('users').doc(ctx.user._id).update({
-    data: { userType: 'employer', updatedAt: now }
   })
   const add = await L.db().collection('jobs').add({ data: job })
   return L.ok({ id: add._id, status: job.status, expireAt: job.expireAt })
@@ -108,6 +118,18 @@ exports.list = async (ctx) => {
   const { page, pageSize, skip } = L.pager(ctx.data)
   const d = ctx.data
   let w = { status: 1 }
+  if (d.minAge !== undefined || d.maxAge !== undefined) {
+    const min = Number(d.minAge), max = Number(d.maxAge)
+    if (!Number.isInteger(min) || !Number.isInteger(max) || min < 1 || max > 100 || min > max) return L.fail('请选择1–100岁之间的有效年龄区间')
+    // Return jobs whose accepted ages intersect the selected interval.
+    w.minAge = L.cmd().lte(max)
+    w.maxAge = L.cmd().gte(min)
+  } else if (d.age !== undefined && d.age !== '') {
+    const age = Number(d.age)
+    if (!Number.isInteger(age) || age < 1 || age > 100) return L.fail('请填写1–100之间的年龄')
+    w.minAge = L.cmd().lte(age)
+    w.maxAge = L.cmd().gte(age)
+  }
   if (d.categoryId) w.categoryId = d.categoryId
   if (d.regionCode) {
     const pattern = require('../regions').filterPattern(d.regionCode)
@@ -130,16 +152,7 @@ exports.list = async (ctx) => {
     if (hours > 0) w.createdAt = L.cmd().gte(Date.now() - hours * 3600 * 1000)
   }
   if (d.keyword) {
-    const kw = String(d.keyword).trim()
-    const range = kw.match(/^(\d+)\s*(?:-|~|到)\s*(\d+)\s*(?:元)?(?:\/天)?$/)
-    const above = kw.match(/^(\d+)\s*(?:以上|\+)\s*(?:元)?(?:\/天)?$/)
-    if (range) {
-      w.salary = L.cmd().gte(Number(range[1])).and(L.cmd().lte(Number(range[2])))
-    } else if (above) {
-      w.salary = L.cmd().gte(Number(above[1]))
-    } else {
-      w = L.withKeyword(w, ['title', 'workArea', 'techReq', 'employerName'], kw)
-    }
+    w = L.withKeyword(w, ['title', 'intro', 'workArea', 'techReq', 'employerName'], String(d.keyword).trim())
   }
 
   const coll = L.db().collection('jobs')
@@ -148,7 +161,8 @@ exports.list = async (ctx) => {
   if (d.sort === 'salary') query = query.orderBy('salary', 'desc')
   else if (d.sort === 'views') query = query.orderBy('viewCount', 'desc')
   const res = await query.orderBy('priorityAt', 'desc').skip(skip).limit(pageSize).get()
-  return L.ok(L.listResult(res.data.map((j) => brief(j)), total, page, pageSize))
+  const records = await Promise.all(res.data.map(async j => ({ ...brief(j), images: await post.images(ctx, j.images || []) })))
+  return L.ok(L.listResult(records, total, page, pageSize))
 }
 
 exports.detail = async (ctx) => {
@@ -158,7 +172,9 @@ exports.detail = async (ctx) => {
   if (!res || !res.data) return L.fail('招工信息不存在', 404)
   const job = res.data
   const isOwner = ctx.openid === job.ownerOpenid
-  if (job.status !== 1 && !isOwner) {
+  const viewer = ctx.openid ? (await L.db().collection('users').where({ _openid: ctx.openid }).limit(1).get()).data[0] : null
+  const manager = isMiniAdmin(viewer)
+  if (job.status === 5 || (job.status !== 1 && !isOwner && !manager)) {
     return L.fail(job.status === 3 ? '信息已过期' : '信息已下架', 404)
   }
 
@@ -166,22 +182,34 @@ exports.detail = async (ctx) => {
     await L.db().collection('jobs').doc(id).update({ data: { viewCount: L.cmd().inc(1) } })
   }
 
-  const unlocked = isOwner || await unlockState(ctx.openid, id)
-  const phone = L.decryptText(job.contactPhoneEnc)
+  const unlocked = isOwner || manager || await unlockState(ctx.openid, id)
   const now = Date.now()
 
   return L.ok({
     id: job._id,
-    title: job.title,
+    title: post.title(job),
     categoryId: job.categoryId,
     jobType: job.jobType,
     salary: job.salary,
     salaryUnit: job.salaryUnit || 1,
-    workArea: job.workArea,
+    workArea: post.text(job, 'workArea'),
     workAddress: job.workAddress,
     duration: job.duration,
     certificateReq: job.certificateReq,
+    durationUnit: job.durationUnit,
+    durationValue: job.durationValue,
+    experienceReq: job.experienceReq,
+    medicalExamCost: job.medicalExamCost,
+    criminalRecordReq: job.criminalRecordReq,
+    workLanguage: job.workLanguage,
     ageLimit: job.ageLimit,
+    minAge: job.minAge,
+    maxAge: job.maxAge,
+    contentFormat: job.contentFormat || 'structured',
+    intro: post.body(job, unlocked),
+    shareIntro: post.body(job),
+    images: await post.images(ctx, job.images || []),
+    employerAvatar: job.employerAvatar || '',
     techReq: job.techReq,
     otherReq: job.otherReq,
     payType: job.payType,
@@ -189,9 +217,10 @@ exports.detail = async (ctx) => {
     travelReimburse: job.travelReimburse,
     otherBenefits: job.otherBenefits,
     contactName: job.contactName,
-    contactPhone: unlocked ? phone : L.maskPhone(phone),
+    ...post.contacts(job, unlocked),
     contactUnlocked: unlocked,
-    unlockCost: unlocked ? 0 : Number(await L.getConfig('contactCost', 5)),
+    contactFree: job.contactFree === true,
+    unlockCost: unlocked || job.contactFree === true ? 0 : Math.max(1, Number(await L.getConfig('contactCost', 5)) || 5),
     wechatSame: !!job.wechatSame,
     isTop: !!job.isTop && Number(job.topExpireAt || 0) > now,
     isUrgent: !!job.isUrgent,
@@ -199,6 +228,9 @@ exports.detail = async (ctx) => {
     employerName: job.employerName,
     employerVerified: !!job.employerVerified,
     isOwner,
+    canManage: manager,
+    version: Number(job.version || 0),
+    ...(isOwner || manager ? { rejectReason: job.rejectReason || '', contactViewCount: (await L.db().collection('unlocks').where({ jobId: job._id }).count()).total } : {}),
     viewCount: job.viewCount || 0,
     applyCount: job.applyCount || 0,
     createdAt: job.createdAt,
@@ -233,7 +265,8 @@ exports.nearby = async (ctx) => {
 
   const total = withDistance.length
   const slice = withDistance.slice((page - 1) * pageSize, page * pageSize)
-  return L.ok(L.listResult(slice.map((j) => Object.assign(brief(j, now), { distance: j.distance })), total, page, pageSize))
+  const records = await Promise.all(slice.map(async j => ({ ...brief(j, now), distance: j.distance, images: await post.images(ctx, j.images || []) })))
+  return L.ok(L.listResult(records, total, page, pageSize))
 }
 
 exports.latest = async (ctx) => {
@@ -242,7 +275,8 @@ exports.latest = async (ctx) => {
   const coll = L.db().collection('jobs').where({ status: 1 })
   const total = (await coll.count()).total
   const res = await coll.orderBy('isTop', 'desc').orderBy('priorityAt', 'desc').skip(skip).limit(pageSize).get()
-  return L.ok(L.listResult(res.data.map((j) => brief(j)), total, page, pageSize))
+  const records = await Promise.all(res.data.map(async j => ({ ...brief(j), images: await post.images(ctx, j.images || []) })))
+  return L.ok(L.listResult(records, total, page, pageSize))
 }
 
 exports.mine = async (ctx) => {
@@ -253,15 +287,31 @@ exports.mine = async (ctx) => {
   const coll = L.db().collection('jobs').where(w)
   const total = (await coll.count()).total
   const res = await coll.orderBy('createdAt', 'desc').skip(skip).limit(pageSize).get()
-  return L.ok(L.listResult(res.data.map((j) => brief(j)), total, page, pageSize))
+  const records = await Promise.all(res.data.map(async j => ({
+    ...brief(j), images: await post.images(ctx, j.images || []), rejectReason: j.rejectReason || '',
+    topOrder: require('../top-terms.cjs').quote(j),
+    contactViewCount: (await L.db().collection('unlocks').where({ jobId: j._id }).count()).total
+  })))
+  return L.ok(L.listResult(records, total, page, pageSize))
 }
 
 exports.update = async (ctx) => {
   const id = ctx.params.id
   const res = await L.db().collection('jobs').doc(id).get().catch(() => null)
   if (!res || !res.data) return L.fail('招工信息不存在', 404)
-  if (res.data.ownerOpenid !== ctx.openid) return L.fail('无权修改', 403)
+  const manager = isMiniAdmin(ctx.user)
+  if (res.data.ownerOpenid !== ctx.openid && !manager) return L.fail('无权修改', 403)
+  if ((manager && res.data.ownerOpenid !== ctx.openid) || ctx.data.expectedVersion !== undefined) {
+    if (!Number.isInteger(ctx.data.expectedVersion) || ctx.data.expectedVersion !== Number(res.data.version || 0)) return L.fail('帖子已变化，请刷新后重新编辑', 409)
+  }
   if (Number(res.data.status) === 5) return L.fail('已删除的岗位不可编辑', 410)
+  if (Number(res.data.status) === 7) return L.fail('删除申请审核中，暂不可编辑', 409)
+  const previous = { ...res.data, ...post.contacts(res.data) }
+  const isPost = ctx.data.contentFormat === 'post' || res.data.contentFormat === 'post'
+  const content = isPost ? post.normalize(ctx.data, previous, ctx.user, ctx.isHttp) : jobContent(ctx.data, res.data)
+  if (content.error) return L.fail(content.error)
+  const conditions = isPost ? {} : jobConditions(ctx.data, previous, (await loadContent()).dictionaries)
+  if (conditions.error) return L.fail(conditions.error)
 
   const allowedDays = [7, 15, 30]
   const requested = parseInt(ctx.data.validDays, 10)
@@ -269,15 +319,29 @@ exports.update = async (ctx) => {
     ? requested
     : (parseInt(await L.getConfig('jobValidDays', 7), 10) || 7)
   const now = Date.now()
-  const patch = Object.assign(pick(ctx.data), {
+  const patch = Object.assign(pick(ctx.data), content, conditions, {
     updatedAt: now,
-    status: 0,
+    status: res.data.status === 6 ? 6 : 0,
     expireAt: now + days * DAY,
     rejectReason: ''
   })
-  if (ctx.data.contactPhone) patch.contactPhoneEnc = L.encryptText(ctx.data.contactPhone)
-  await L.db().collection('jobs').doc(id).update({ data: patch })
-  return L.ok({ id, status: 0 })
+  if (manager) patch.lastMiniAdminOperation = operation(ctx.user, 'edit')
+  if (!isPost && ctx.data.contactPhone) patch.contactPhoneEnc = L.encryptText(ctx.data.contactPhone)
+  return require('../job-top').updateWithSettlement(ctx, id, patch, { allowMiniAdmin: true })
+}
+
+exports.setContactAccess = async ctx => {
+  if (!isMiniAdmin(ctx.user)) return L.fail('需要小程序管理员权限', 403)
+  if (typeof ctx.data.contactFree !== 'boolean') return L.fail('请选择有效的联系方式查看方式')
+  const found = await L.db().collection('jobs').doc(ctx.params.id).get().catch(() => null)
+  if (!found?.data || found.data.status === 5) return L.fail('招工信息不存在', 404)
+  if (found.data.status === 7) return L.fail('删除申请审核中，暂不可设置', 409)
+  await L.db().collection('jobs').doc(ctx.params.id).update({ data: {
+    contactFree: ctx.data.contactFree,
+    contactAccessOperation: operation(ctx.user, 'contact-access', { contactFree: ctx.data.contactFree }),
+    updatedAt: Date.now()
+  } })
+  return L.ok({ id: ctx.params.id, contactFree: ctx.data.contactFree })
 }
 
 exports.setStatus = async (ctx) => {
@@ -290,9 +354,9 @@ exports.setStatus = async (ctx) => {
   const current = Number(res.data.status)
   if (target === 2 && current !== 1) return L.fail('只有已发布的岗位可以暂停')
   if (target === 1 && current !== 2) return L.fail('只有已暂停的岗位可以恢复')
-  await L.db().collection('jobs').doc(id).update({
-    data: { status: target, updatedAt: Date.now() }
-  })
+  if (target === 1 && Number(res.data.expireAt) <= Date.now()) return L.fail('岗位已过期，请编辑后重新提交审核', 409)
+  if (target === 2) return require('../job-top').updateWithSettlement(ctx, id, { status: target, updatedAt: Date.now() })
+  await L.db().collection('jobs').doc(id).update({ data: { status: target, updatedAt: Date.now() } })
   return L.ok({ id, status: target })
 }
 
@@ -301,10 +365,9 @@ exports.remove = async (ctx) => {
   const res = await L.db().collection('jobs').doc(id).get().catch(() => null)
   if (!res || !res.data) return L.fail('招工信息不存在', 404)
   if (res.data.ownerOpenid !== ctx.openid) return L.fail('无权删除', 403)
-  await L.db().collection('jobs').doc(id).update({
-    data: { status: 5, isTop: false, topExpireAt: 0, updatedAt: Date.now() }
-  })
-  return L.ok({ id, status: 5 })
+  if (res.data.status === 7) return L.ok({ id, status: 7 })
+  if (res.data.status === 5) return L.fail('岗位已删除', 410)
+  return require('../job-top').updateWithSettlement(ctx, id, { status: 7, deletionRequestedAt: Date.now(), updatedAt: Date.now() })
 }
 
 exports.unlockContact = async (ctx) => {
@@ -317,21 +380,22 @@ exports.unlockContact = async (ctx) => {
 
   const already = await unlockState(ctx.openid, id)
   if (already || job.ownerOpenid === ctx.openid) {
-    return L.ok({ contactPhone: L.decryptText(job.contactPhoneEnc) })
+    return L.ok(post.contacts(job))
   }
 
-  const cost = Number(await L.getConfig('contactCost', 5))
-  const upd = await L.db().collection('users')
+  const cost = job.contactFree === true ? 0 : Math.max(1, Number(await L.getConfig('contactCost', 5)) || 5)
+  if (ctx.data.expectedCost !== undefined && ctx.data.expectedCost !== cost) return L.fail('查看费用已变化，请刷新后重新确认', 409)
+  const upd = cost ? await L.db().collection('users')
     .where({ _id: ctx.user._id, points: L.cmd().gte(cost) })
-    .update({ data: { points: L.cmd().inc(-cost) } })
+    .update({ data: { points: L.cmd().inc(-cost) } }) : { stats: { updated: 1 } }
   if (!upd.stats || upd.stats.updated !== 1) {
-    return L.fail('积分不足，请先签到或充值', 402)
+    return L.fail('积分不足，请先签到获取积分', 402)
   }
 
   await L.db().collection('unlocks').add({
-    data: { openid: ctx.openid, jobId: id, createdAt: Date.now() }
+    data: { openid: ctx.openid, jobId: id, cost, createdAt: Date.now() }
   })
-  await L.db().collection('wallet').add({
+  if (cost) await L.db().collection('wallet').add({
     data: {
       openid: ctx.openid,
       type: 2,
@@ -339,39 +403,15 @@ exports.unlockContact = async (ctx) => {
       businessType: '查看联系方式',
       businessId: id,
       remark: job.title,
+      relatedSnapshot: require('../finance-context').snapshot('job', job),
       createdAt: Date.now()
     }
   })
-  return L.ok({ contactPhone: L.decryptText(job.contactPhoneEnc), cost })
+  return L.ok({ ...post.contacts(job), cost })
 }
 
-exports.top = async (ctx) => {
-  await sweepExpired()
-  const id = ctx.params.id
-  const res = await L.db().collection('jobs').doc(id).get().catch(() => null)
-  if (!res || !res.data) return L.fail('招工信息不存在', 404)
-  if (res.data.ownerOpenid !== ctx.openid) return L.fail('无权操作', 403)
-  if (res.data.status !== 1) return L.fail('岗位审核通过后才能置顶')
-
-  const cost = Number(await L.getConfig('topCost', 30))
-  const days = Number(await L.getConfig('topDays', 7))
-  const upd = await L.db().collection('users')
-    .where({ _id: ctx.user._id, points: L.cmd().gte(cost) })
-    .update({ data: { points: L.cmd().inc(-cost) } })
-  if (!upd.stats || upd.stats.updated !== 1) return L.fail('积分不足', 402)
-
-  const now = Date.now()
-  await L.db().collection('jobs').doc(id).update({
-    data: { isTop: true, topExpireAt: now + days * DAY, updatedAt: now }
-  })
-  await L.db().collection('wallet').add({
-    data: {
-      openid: ctx.openid, type: 2, amount: -cost,
-      businessType: '置顶', businessId: id, remark: res.data.title, createdAt: now
-    }
-  })
-  return L.ok({ id, cost, topExpireAt: now + days * DAY })
-}
+exports.top = ctx => require('../job-top').command(ctx)
+exports.cancelTop = ctx => require('../job-top').command(ctx, true)
 
 exports.refresh = async (ctx) => {
   await sweepExpired()
@@ -392,7 +432,8 @@ exports.refresh = async (ctx) => {
   await L.db().collection('wallet').add({
     data: {
       openid: ctx.openid, type: 2, amount: -cost,
-      businessType: '刷新', businessId: id, remark: res.data.title, createdAt: now
+      businessType: '刷新', businessId: id, remark: res.data.title, createdAt: now,
+      relatedSnapshot: require('../finance-context').snapshot('job', res.data)
     }
   })
   return L.ok({ id, cost, priorityAt: now })

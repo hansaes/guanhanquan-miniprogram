@@ -2,6 +2,7 @@ import { labelFor } from './content'
 
 export function salaryText(job) {
   if (!job) return ''
+  if (job.contentFormat === 'post') return ''
   const unit = Number(job.salaryUnit || 1)
   if (unit === 4) return '面议'
   const amount = job.salary === undefined || job.salary === null || job.salary === '' ? '面议' : job.salary

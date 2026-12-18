@@ -1,4 +1,5 @@
 const L = require('../lib')
+const userProfile = require('../user-profile')
 
 const statusOf = (verified, status) => {
   if (status !== undefined && status !== null) return status
@@ -11,8 +12,8 @@ const publicUser = (u) => ({
   avatar: u.avatar,
   phone: u.phone,
   userType: u.userType,
+  ...userProfile.fields(u),
   points: u.points || 0,
-  balance: u.balance || 0,
   realName: u.realName ? String(u.realName).charAt(0) + '**' : '',
   realNameStatus: statusOf(!!u.realNameVerified, u.realNameStatus),
   realNameVerified: !!u.realNameVerified,
@@ -29,6 +30,7 @@ const publicUser = (u) => ({
 exports.publicUser = publicUser
 
 function profileError(data, isHttp) {
+  if (data.userType !== undefined && !['worker', 'employer'].includes(data.userType)) return '请选择有效账号身份'
   if (data.nickname !== undefined &&
     (typeof data.nickname !== 'string' || !data.nickname.trim() || data.nickname.trim().length > 20)) {
     return '昵称需为 1–20 个字'
@@ -53,7 +55,10 @@ exports.register = async (ctx) => {
   if (error) return L.fail(error)
   const { nickname, avatar, userType } = ctx.data
   const user = await L.ensureUser(ctx.openid)
-  const patch = { updatedAt: Date.now(), lastLoginAt: Date.now() }
+  if (user.status === 1) return L.fail('账号已被封禁', 403)
+  const profile = await userProfile.validate(ctx.data, user, true)
+  if (profile.error) return L.fail(profile.error)
+  const patch = { ...profile.patch, updatedAt: Date.now(), lastLoginAt: Date.now() }
   if (nickname) patch.nickname = nickname.trim()
   if (avatar) patch.avatar = avatar
   if (userType === 'employer' || userType === 'worker') patch.userType = userType
@@ -89,8 +94,10 @@ exports.profile = async (ctx) => {
 exports.updateProfile = async (ctx) => {
   const error = profileError(ctx.data, ctx.isHttp)
   if (error) return L.fail(error)
-  const allow = ['nickname', 'avatar', 'gender', 'age', 'city', 'intro', 'showPhone']
-  const patch = { updatedAt: Date.now() }
+  const profile = await userProfile.validate(ctx.data, ctx.user)
+  if (profile.error) return L.fail(profile.error)
+  const allow = ['nickname', 'avatar', 'gender', 'city', 'intro', 'showPhone', 'userType']
+  const patch = { ...profile.patch, updatedAt: Date.now() }
   allow.forEach((k) => {
     if (ctx.data[k] !== undefined) patch[k] = ctx.data[k]
   })
@@ -119,8 +126,7 @@ exports.employerProfile = async (ctx) => {
     enterpriseVerified: !!ctx.user.enterpriseVerified,
     rejectReason: ctx.user.enterpriseRejectReason || '',
     verified: !!ctx.user.enterpriseVerified,
-    points: ctx.user.points || 0,
-    balance: ctx.user.balance || 0
+    points: ctx.user.points || 0
   })
 }
 
@@ -143,7 +149,6 @@ exports.updateEmployerProfile = async (ctx) => {
   await L.db().collection('users').doc(ctx.user._id).update({
     data: {
       enterprise,
-      userType: 'employer',
       enterpriseStatus: 0,
       enterpriseVerified: false,
       enterpriseRejectReason: '',
@@ -183,6 +188,7 @@ exports.deleteAccount = async (ctx) => {
       phone: '',
       nickname: '已注销用户',
       avatar: '',
+      wechat: '', jobTypes: [], birthMonth: '', age: null, isMiniAdmin: false,
       updatedAt: Date.now()
     }
   })

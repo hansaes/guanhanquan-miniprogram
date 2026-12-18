@@ -37,6 +37,10 @@ export const getPlatformConfig = async (app: App): Promise<undefined> => {
       let $config = app.config.globalProperties.$config;
       // 自动注入系统配置
       if (app && $config && typeof config === "object") {
+        if (import.meta.env.MODE === "debug") {
+          config.Title = "核电海工测试后台";
+          config.ResponsiveStorageNameSpace = "ghq-debug-";
+        }
         $config = Object.assign($config, config);
         app.config.globalProperties.$config = $config;
         // 设置全局配置

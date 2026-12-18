@@ -12,12 +12,13 @@ function pageRuntime(file, response) {
     .replace(/^import .*$/gm, '')
     .replace('export default', 'var page =')
   const context = vm.createContext({
-    session, content: {}, dictionary: () => [],
+    session, content: {}, dictionary: () => [], ShareSheet: {}, AgeRangePicker: {}, isTimelinePreview: () => false,
     api: { getJobList(params) { calls.push(params); return response() } }
   })
   vm.runInContext(script, context)
   const component = context.page
   const page = component.data()
+  page.$nextTick = callback => Promise.resolve().then(callback)
   Object.entries(component.methods).forEach(([name, fn]) => { page[name] = fn.bind(page) })
   Object.entries(component.computed).forEach(([name, fn]) => {
     Object.defineProperty(page, name, { get: fn.bind(page) })
@@ -35,10 +36,18 @@ for (const file of ['index/index.vue', 'jobSearch/jobSearch.vue']) {
     await page.reload()
     assert.equal(calls.length, 0)
     session.authReady = true
+    session.userInfo.needsProfile = true
+    await page.reload()
+    assert.equal(calls.length, 0)
+    session.userInfo.needsProfile = false
     page.keyword = '管工'
     await page.reload()
     assert.equal(calls.length, 1)
     assert.equal(calls[0].keyword, '管工')
+    assert.equal(Object.keys(calls[0]).sort().join(','), 'keyword,page,pageSize')
+    page.keyword = '未提交的修改'
+    if (page.load) await page.load(false); else await page.fetch(false)
+    assert.equal(calls[1].keyword, '管工')
   })
 
   test(file + ': logout clears loaded records and discards an in-flight response', async () => {

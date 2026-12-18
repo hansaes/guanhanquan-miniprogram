@@ -4,9 +4,12 @@
     <auth-gate title="登录后管理账号设置">
       <view class="group">
         <button role="button" class="item item-btn" @tap="editProfile">
-          <text>头像与昵称</text><text class="arrow">›</text>
+          <text>个人资料</text><text class="arrow">›</text>
         </button>
-        <button role="button" class="item item-btn" open-type="getPhoneNumber" @getphonenumber="bindPhone">
+        <button v-if="debugMode" role="button" class="item item-btn" @tap="bindTestPhone">
+          <text>设置测试手机号</text><text class="arrow">›</text>
+        </button>
+        <button v-else role="button" class="item item-btn" open-type="getPhoneNumber" @getphonenumber="bindPhone">
           <text>修改手机号</text><text class="arrow">›</text>
         </button>
         <view class="item">
@@ -27,7 +30,7 @@
 
       <button role="button" class="logout" @tap="logout">退出登录</button>
       <button role="button" class="danger" @tap="deleteAccount">注销账号</button>
-      <view class="version">管焊圈 v1.0.0</view>
+      <view class="version">核电海工 v1.0.0</view>
     </auth-gate>
   </view>
 </template>
@@ -35,16 +38,20 @@
 <script>
 import api from '@/api/index.js'
 import { clearAuth, getUser, setUser } from '@/utils/auth'
+import { isDebugSessionEnabled, resetDebugClient } from '@/utils/debug-session'
 
 export default {
   data() {
-    return { showPhone: true }
+    return { showPhone: true, debugMode: isDebugSessionEnabled() }
   },
   onShow() {
     const u = getUser() || {}
     this.showPhone = u.showPhone !== false
   },
   methods: {
+    bindTestPhone() {
+      return this.bindPhone({ detail: { code: 'debug-phone' } })
+    },
     editProfile() {
       uni.navigateTo({ url: '/pages/mine/profile' })
     },
@@ -81,7 +88,7 @@ export default {
         content: '将清除本地缓存（不影响账号数据）',
         success: (r) => {
           if (!r.confirm) return
-          const accountKeys = new Set(['token', 'ghq_user', 'userType', 'ghq_employer'])
+          const accountKeys = new Set(['token', 'ghq_user', 'userType', 'ghq_employer', 'ghq_debug_client', 'ghq_api_environment'])
           uni.getStorageInfoSync().keys.forEach((key) => {
             if (!accountKeys.has(key)) uni.removeStorageSync(key)
           })
@@ -91,7 +98,7 @@ export default {
     },
     about() {
       uni.showModal({
-        title: '关于管焊圈',
+        title: '关于核电海工',
         content:
           '面向焊工、管工、铆工、起重工的招工找活平台。运营主体：沈阳市苏家屯区管焊圈互联网服务网店。',
         showCancel: false
@@ -119,6 +126,7 @@ export default {
           if (!r.confirm) return
           try {
             await api.deleteAccount()
+            if (this.debugMode) resetDebugClient()
             clearAuth()
             uni.reLaunch({ url: '/pages/index/index' })
           } catch (e) {}

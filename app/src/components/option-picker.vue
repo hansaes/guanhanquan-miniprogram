@@ -1,6 +1,6 @@
 <template>
   <view class="option-picker">
-    <button class="picker-trigger" role="button" :aria-label="title" @tap="open">
+    <button class="picker-trigger" role="button" :aria-label="title" :disabled="disabled" @tap="open">
       <slot>
         <selection-field :label="fieldLabel || title" :value="displayValue" :required="required" />
       </slot>
@@ -46,6 +46,7 @@ export default {
     fieldLabel: String,
     displayValue: String,
     required: Boolean,
+    disabled: Boolean,
     options: { type: Array, default: () => [] },
     value: { type: Number, default: 0 }
   },

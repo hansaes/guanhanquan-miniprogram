@@ -7,9 +7,10 @@ import api from '@/api/guanhanquan'
 const fields = ref([]), values = ref({}), saved = ref({}), loading = ref(false), saving = ref(false), error = ref(''), saveError = ref('')
 const dirty = computed(() => fields.value.some(field => values.value[field.key] !== saved.value[field.key]))
 const groups = computed(() => [
-  { title: '积分费用', description: '用户使用平台服务时扣除的积分', fields: fields.value.filter(field => field.unit === '积分' && !field.key.endsWith('Points')) },
-  { title: '任务奖励', description: '用户完成任务后获得的积分', fields: fields.value.filter(field => field.key.endsWith('Points')) },
-  { title: '有效期限', description: '招工信息与置顶服务的有效天数', fields: fields.value.filter(field => field.unit !== '积分') }
+  { title: '积分费用', fields: fields.value.filter(field => field.unit === '积分' && !field.key.endsWith('Points')) },
+  { title: '任务奖励', fields: fields.value.filter(field => field.key.endsWith('Points')) },
+  { title: '举报自动隐藏', fields: fields.value.filter(field => field.key.startsWith('report')) },
+  { title: '有效期限', fields: fields.value.filter(field => field.unit === '天') }
 ])
 async function load() {
   loading.value = true
@@ -43,7 +44,7 @@ onMounted(load)
 <template>
   <div class="settings-page" v-loading="loading">
     <header class="business-heading">
-      <div><h2>费用与奖励</h2><p>管理积分规则与招工有效期</p></div>
+      <div><h2>费用与奖励</h2><p>管理积分、举报规则与招工有效期</p></div>
       <div class="heading-actions">
         <el-tag v-if="dirty" type="warning" effect="plain">有未保存的修改</el-tag>
         <el-button :disabled="saving || loading" @click="values = { ...saved }">重置修改</el-button>
@@ -54,7 +55,7 @@ onMounted(load)
     <el-alert v-if="saveError" :title="saveError" type="error" show-icon :closable="false" />
     <div v-if="fields.length" class="settings-grid">
       <el-card v-for="group in groups" :key="group.title" shadow="never" class="settings-card">
-        <template #header><h3>{{ group.title }}</h3><p>{{ group.description }}</p></template>
+        <template #header><h3>{{ group.title }}</h3></template>
         <el-form label-position="top" :disabled="saving" @submit.prevent="save">
           <el-form-item v-for="field in group.fields" :key="field.key" :label="field.label">
             <div class="field-value">
@@ -74,7 +75,7 @@ h2 { font-size: 22px; font-weight: 600; margin: 0 0 6px; }
 p { font-size: 13px; color: var(--el-text-color-secondary); margin: 0; line-height: 1.7; }
 .heading-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .heading-actions .el-button + .el-button { margin: 0; }
-.settings-grid { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 20px; }
+.settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
 .settings-card { border-radius: 10px; }
 .settings-card h3 { font-size: 16px; font-weight: 600; margin: 0 0 6px; }
 .settings-card :deep(.el-form-item) { margin-bottom: 24px; }

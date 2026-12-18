@@ -19,7 +19,7 @@ const { title, getLogo } = useNav();
         class="sidebar-logo-link"
         :to="getTopMenu()?.path ?? '/'"
       >
-        <img :src="getLogo()" alt="logo" />
+        <img :src="getLogo()" alt="核电海工" />
         <span class="sidebar-title">{{ title }}</span>
       </router-link>
       <router-link
@@ -29,7 +29,7 @@ const { title, getLogo } = useNav();
         class="sidebar-logo-link"
         :to="getTopMenu()?.path ?? '/'"
       >
-        <img :src="getLogo()" alt="logo" />
+        <img :src="getLogo()" alt="核电海工" />
         <span class="sidebar-title">{{ title }}</span>
       </router-link>
     </transition>
@@ -53,6 +53,10 @@ const { title, getLogo } = useNav();
     img {
       display: inline-block;
       height: 32px;
+      width: 32px;
+      flex-shrink: 0;
+      object-fit: contain;
+      border-radius: 6px;
     }
 
     .sidebar-title {

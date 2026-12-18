@@ -4,7 +4,7 @@ const { requireCondition } = require('./errors.cjs')
 /** @param {import('pg').PoolClient} client @param {import('./types').Actor} actor */
 async function requireUser(client, actor) {
   requireCondition(actor.openid, 401, 'AUTH_REQUIRED', '请先登录')
-  const result = await client.query('SELECT id, openid, nickname, phone, status FROM users WHERE openid = $1', [actor.openid])
+  const result = await client.query('SELECT id, openid, nickname, phone, status, user_type FROM users WHERE openid = $1', [actor.openid])
   requireCondition(result.rows[0] && Number(result.rows[0].status) === 0, 401, 'AUTH_REQUIRED', '登录已失效，请重新登录')
   return /** @type {import('./types').UserRow} */ (result.rows[0])
 }

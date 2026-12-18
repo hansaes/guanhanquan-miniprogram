@@ -7,7 +7,6 @@ const handlers = {
   categories: require('./handlers/categories'),
   social: require('./handlers/social'),
   wallet: require('./handlers/wallet'),
-  blacklist: require('./handlers/blacklist'),
   admin: require('./handlers/admin'),
   management: require('./handlers/management')
 }
@@ -20,7 +19,6 @@ const ROUTES = [
   ['POST', '/auth/bind-phone', handlers.auth.bindPhone, 'user'],
   ['GET', '/users/profile', handlers.auth.profile, 'user'],
   ['PUT', '/users/profile', handlers.auth.updateProfile, 'user'],
-  ['POST', '/users/real-name', handlers.auth.submitRealName, 'user'],
   ['DELETE', '/users/account', handlers.auth.deleteAccount, 'user'],
 
   // 招工方资料
@@ -32,6 +30,7 @@ const ROUTES = [
   ['PUT', '/workers/profile/update', handlers.workers.updateProfile, 'user'],
   ['GET', '/workers/list', handlers.workers.list, 'none'],
   ['GET', '/workers/detail/:id', handlers.workers.detail, 'user'],
+  ['POST', '/workers/contact/:id', handlers.workers.unlockContact, 'user'],
   ['DELETE', '/workers/profile', handlers.workers.deleteProfile, 'user'],
 
   // 招工信息
@@ -45,7 +44,9 @@ const ROUTES = [
   ['DELETE', '/jobs/delete/:id', handlers.jobs.remove, 'user'],
   ['GET', '/employers/jobs/list', handlers.jobs.mine, 'user'],
   ['POST', '/jobs/contact/:id', handlers.jobs.unlockContact, 'user'],
+  ['POST', '/jobs/contact-access/:id', handlers.jobs.setContactAccess, 'user'],
   ['POST', '/jobs/top/:id', handlers.jobs.top, 'user'],
+  ['POST', '/jobs/top-cancel/:id', handlers.jobs.cancelTop, 'user'],
   ['POST', '/jobs/refresh/:id', handlers.jobs.refresh, 'user'],
   ['POST', '/jobs/status/:id', handlers.jobs.setStatus, 'user'],
 
@@ -55,6 +56,7 @@ const ROUTES = [
   ['GET', '/jobs/my-applications', handlers.applications.mine, 'user'],
   ['POST', '/jobs/applications/cancel/:jobId/:appId', handlers.applications.cancel, 'user'],
   ['GET', '/jobs/applicants/list/:id', handlers.applications.byJob, 'user'],
+  ['POST', '/jobs/applicants/contact/:jobId/:appId', handlers.applications.unlockContact, 'user'],
   ['POST', '/jobs/applicants/accept/:jobId/:appId', handlers.applications.accept, 'user'],
   ['POST', '/jobs/applicants/reject/:jobId/:appId', handlers.applications.reject, 'user'],
 
@@ -85,13 +87,6 @@ const ROUTES = [
   ['GET', '/favorites/check/:id', handlers.social.checkFavorite, 'user'],
 
   // 保险、培训
-  ['GET', '/insurances/list', handlers.social.insurances, 'none'],
-  ['POST', '/insurances/purchase/:id', handlers.social.buyInsurance, 'user'],
-  ['GET', '/users/insurances/list', handlers.social.myInsurances, 'user'],
-  ['GET', '/trainings/list', handlers.social.trainings, 'none'],
-  ['GET', '/trainings/detail/:id', handlers.social.trainingDetail, 'none'],
-  ['POST', '/trainings/enroll/:id', handlers.social.enrollTraining, 'user'],
-  ['GET', '/trainings/my', handlers.social.myCourses, 'user'],
 
   // 钱包
   ['GET', '/wallet/info', handlers.wallet.info, 'user'],
@@ -100,42 +95,28 @@ const ROUTES = [
   ['POST', '/wallet/recharge', handlers.wallet.recharge, 'user'],
 
   // 黑老板与举报
-  ['GET', '/blacklist/query', handlers.blacklist.query, 'user'],
-  ['POST', '/blacklist/submit', handlers.blacklist.submit, 'user'],
-  ['POST', '/blacklist/appeal', handlers.blacklist.appeal, 'user'],
   ['POST', '/reports/create', handlers.social.createReport, 'user'],
   ['POST', '/feedback/create', handlers.social.createFeedback, 'user'],
   ['GET', '/feedback/list', handlers.social.myFeedback, 'user'],
 
   // 管理后台
-  ['GET', '/admin/trainings', handlers.management.trainings.list, 'admin'],
-  ['POST', '/admin/trainings', handlers.management.trainings.save, 'admin'],
-  ['PUT', '/admin/trainings/:id', handlers.management.trainings.save, 'admin'],
-  ['DELETE', '/admin/trainings/:id', handlers.management.trainings.deactivate, 'admin'],
-  ['GET', '/admin/training-enrollments', handlers.management.enrollments, 'admin'],
-  ['GET', '/admin/insurances', handlers.management.insurances.list, 'admin'],
-  ['POST', '/admin/insurances', handlers.management.insurances.save, 'admin'],
-  ['PUT', '/admin/insurances/:id', handlers.management.insurances.save, 'admin'],
-  ['DELETE', '/admin/insurances/:id', handlers.management.insurances.deactivate, 'admin'],
-  ['GET', '/admin/insurance-purchases', handlers.management.purchases, 'admin'],
   ['GET', '/admin/settings', handlers.management.settings, 'admin'],
   ['PUT', '/admin/settings', handlers.management.saveSettings, 'admin'],
-  ['GET', '/admin/appeals', handlers.management.appeals, 'admin'],
-  ['POST', '/admin/appeals/:id/review', handlers.management.reviewAppeal, 'admin'],
   ['GET', '/admin/audit-logs', handlers.management.auditLogs, 'admin'],
   ['POST', '/admin/login', handlers.admin.login, 'none'],
   ['GET', '/admin/overview', handlers.admin.overview, 'admin'],
   ['GET', '/admin/jobs', handlers.admin.jobs, 'admin'],
+  ['GET', '/admin/jobs/:id', handlers.admin.jobDetail, 'admin'],
   ['POST', '/admin/jobs/:id/review', handlers.admin.reviewJob, 'admin'],
   ['GET', '/admin/users', handlers.admin.users, 'admin'],
+  ['POST', '/admin/users/export', handlers.admin.exportUsers, 'admin'],
   ['GET', '/admin/users/:id', handlers.admin.userDetail, 'admin'],
   ['POST', '/admin/users/:id/status', handlers.admin.setUserStatus, 'admin'],
   ['GET', '/admin/verifications', handlers.admin.verifications, 'admin'],
   ['POST', '/admin/verifications/:id/review', handlers.admin.reviewVerification, 'admin'],
+  ['POST', '/admin/users/:id/mini-admin', handlers.admin.setMiniAdmin, 'admin'],
   ['GET', '/admin/resumes', handlers.admin.resumes, 'admin'],
   ['POST', '/admin/resumes/:id/review', handlers.admin.reviewResume, 'admin'],
-  ['GET', '/admin/blacklist', handlers.admin.blacklist, 'admin'],
-  ['POST', '/admin/blacklist/:id/review', handlers.admin.reviewBlacklist, 'admin'],
   ['GET', '/admin/reports', handlers.admin.reports, 'admin'],
   ['POST', '/admin/reports/:id/handle', handlers.admin.handleReport, 'admin'],
   ['GET', '/admin/announcements', handlers.admin.announcements, 'admin'],
@@ -145,6 +126,7 @@ const ROUTES = [
   ['POST', '/admin/banners', handlers.admin.saveBanner, 'admin'],
   ['DELETE', '/admin/banners/:id', handlers.admin.deleteBanner, 'admin'],
   ['GET', '/admin/finance', handlers.admin.finance, 'admin'],
+  ['GET', '/admin/finance/:id', require('./handlers/finance-detail').detail, 'admin'],
   ['GET', '/admin/feedback', handlers.admin.feedback, 'admin'],
   ['POST', '/admin/feedback/:id/handle', handlers.admin.handleFeedback, 'admin']
 ]
@@ -181,7 +163,7 @@ async function handle(ctx) {
     if (policy === 'user') {
       if (!ctx.openid) return L.fail('请在小程序内登录', 401)
       ctx.user = await L.ensureUser(ctx.openid)
-      if (ctx.user.status === 1) return L.fail('账号已被封禁', 403)
+      if (ctx.user.status === 1) return L.fail('账号已被拉黑', 403)
     } else if (policy === 'admin') {
       const secret = await L.getConfig('adminSecret', process.env.ADMIN_SECRET || 'ghq-admin-secret')
       const payload = L.verifyToken(ctx.token, secret)

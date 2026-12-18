@@ -26,8 +26,9 @@
       >
         <view class="job-info" @tap="viewJobDetail(item.jobId)">
           <view class="job-title">{{ item.jobTitle }}</view>
-          <view class="job-meta">
-            <text class="salary">{{ salaryText({ salary: item.jobSalary, salaryUnit: item.jobSalaryUnit }) }}</text>
+          <view v-if="item.jobDeleted" class="job-meta">岗位已删除</view>
+          <view v-else class="job-meta">
+            <text v-if="item.jobContentFormat !== 'post'" class="salary">{{ salaryText({ salary: item.jobSalary, salaryUnit: item.jobSalaryUnit }) }}</text>
             <text class="location">{{ item.jobWorkArea }}</text>
           </view>
           <view class="job-requirements" v-if="item.jobDuration">
@@ -43,6 +44,7 @@
           <view class="contact-info" v-if="item.status === 'accepted' && item.employerPhone">
             <text class="phone">{{ item.employerPhone }}</text>
           </view>
+          <button v-else-if="item.status === 'accepted' && !item.jobDeleted" class="cancel-btn" @tap="viewJobDetail(item.jobId)">查看联系方式</button>
         </view>
         
         <view class="application-info">
@@ -202,6 +204,7 @@ export default {
     
     // 查看工作详情
     viewJobDetail(jobId) {
+      if (!jobId) return uni.showToast({ title: '岗位已删除', icon: 'none' })
       uni.navigateTo({
         url: `/pages/jobDetail/jobDetail?id=${jobId}`
       })

@@ -4,19 +4,16 @@
       ><template #content>{{ profileStep ? '完善资料' : '登录' }}</template></cu-custom
     >
     <view class="login-body ui-enter">
-      <view v-if="!profileStep" class="brand-mark"
-        ><uni-icons type="staff-filled" size="42" color="#2563eb"
-      /></view>
+      <image v-if="!profileStep" class="brand-mark" src="/static/img/brand-logo.png" mode="aspectFit" aria-label="核电海工" />
       <text class="login-title">{{
-        profileStep ? '完善个人资料' : content.brandName || '管焊圈'
+        profileStep ? '完善个人资料' : content.brandName || '核电海工'
       }}</text>
       <profile-form
         v-if="profileStep"
         :user="user"
-        optional
+        registration
         submit-text="保存并继续"
         @saved="finish"
-        @skip="finish"
       />
       <view v-else>
         <text class="login-note">登录后查看岗位、发布招工</text>
@@ -29,7 +26,7 @@
           @tap="wechatLogin"
         >
           <uni-icons type="weixin" size="22" color="#fff" />
-          {{ developmentLogin ? '本地开发登录' : '微信一键登录' }}
+          {{ debugMode ? '进入测试账号' : developmentLogin ? '本地开发登录' : '微信一键登录' }}
         </button>
         <view v-if="!developmentLogin" class="agreement">
           <checkbox-group @change="agreed = $event.detail.value.includes('agree')">
@@ -55,8 +52,9 @@
 import api from '@/api'
 import { HTTP_API_BASE, HTTP_DEV_LOGIN_KEY } from '@/config'
 import { content, loadContent } from '@/utils/content'
-import { setUser, getUser, safeReturnUrl, finishLogin } from '@/utils/auth'
+import { setUser, getUser, safeReturnUrl, finishLogin, session } from '@/utils/auth'
 import ProfileForm from '@/components/profile-form.vue'
+import { isDebugSessionEnabled } from '@/utils/debug-session'
 export default {
   components: { ProfileForm },
   data() {
@@ -66,7 +64,9 @@ export default {
     // #endif
     return {
       content,
-      developmentLogin,
+      session,
+      developmentLogin: developmentLogin || isDebugSessionEnabled(),
+      debugMode: isDebugSessionEnabled(),
       loading: false,
       agreed: false,
       error: '',
@@ -79,7 +79,16 @@ export default {
     this.redirect = safeReturnUrl(options.redirect)
     loadContent().catch(() => {})
   },
+  onShow() { this.resumeSession() },
+  watch: {
+    'session.authReady'(ready) { if (ready) this.resumeSession() }
+  },
   methods: {
+    resumeSession() {
+      if (this.loading || !session.authReady) return
+      const user = getUser()
+      if (user?.id && user.needsProfile) { this.user = user; this.profileStep = true }
+    },
     async wechatLogin() {
       if (this.loading) return
       if (!this.developmentLogin && !this.agreed) {
@@ -94,7 +103,7 @@ export default {
         this.user = result.data.user
         setUser(this.user)
         this.$store.commit('setAuthReady', true)
-        if (!this.user.nickname || !this.user.avatar) this.profileStep = true
+        if (this.user.needsProfile) this.profileStep = true
         else this.finish()
       } catch (error) {
         this.error = /cancel/i.test(error.errMsg || '')
@@ -106,6 +115,7 @@ export default {
     },
     finish() {
       this.user = getUser() || this.user
+      if (this.user.needsProfile) { this.profileStep = true; return }
       finishLogin(this.redirect)
     },
     browse() {
@@ -131,14 +141,11 @@ export default {
   box-shadow: var(--shadow-card);
 }
 .brand-mark {
-  width: 132rpx;
-  height: 132rpx;
-  border-radius: 36rpx;
+  width: 180rpx;
+  height: 180rpx;
+  border-radius: 24rpx;
   margin: 0 auto 32rpx;
-  background: var(--primary-soft);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: block;
 }
 .login-title {
   display: block;

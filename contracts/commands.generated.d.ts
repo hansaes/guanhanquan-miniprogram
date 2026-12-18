@@ -10,6 +10,17 @@ export interface PaidCommandInput {
   idempotencyKey: string;
 }
 
+export interface TopJobInput {
+  idempotencyKey: string;
+  days: number;
+  dailyCost: number;
+}
+
+export interface CancelTopInput {
+  idempotencyKey: string;
+  orderId: string;
+}
+
 export interface ApplyJobInput {
   coverLetter?: string;
 }

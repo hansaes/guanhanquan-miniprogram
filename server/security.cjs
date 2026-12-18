@@ -16,7 +16,7 @@ async function identity(req, db, config) {
   const user = L.verifyToken(token, config.userSecret)
   if (user && user.kind === 'user' && typeof user.openid === 'string' && Number.isFinite(user.exp)) {
     const found = await db.collection('users').where({ _openid: user.openid }).limit(1).get()
-    if (found.data[0] && found.data[0].status !== 1) return { token, openid: user.openid, admin: null }
+    if (found.data[0] && found.data[0].status !== 1) return { token, openid: user.openid, admin: null, isMiniAdmin: require('../cloudfunctions/api/mini-admin').isMiniAdmin(found.data[0]) }
   }
   const admin = L.verifyToken(token, config.adminSecret)
   if (admin && typeof admin.adminId === 'string' && Number.isFinite(admin.exp)) {

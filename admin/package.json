@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:debug": "vite build --mode debug --outDir dist-debug",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit && vue-tsc --noEmit --skipLibCheck"
   },

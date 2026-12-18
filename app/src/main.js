@@ -9,6 +9,8 @@ import PageState from './components/page-state.vue'
 import RegionPicker from './components/region-picker.vue'
 import OptionPicker from './components/option-picker.vue'
 import AuthGate from './components/auth-gate.vue'
+import DebugNotice from './components/debug-notice.vue'
+import PlatformNotice from './components/platform-notice.vue'
 import { getSystemMetrics } from './utils/system'
 
 export function createApp() {
@@ -29,6 +31,8 @@ export function createApp() {
   app.component('region-picker', RegionPicker)
   app.component('option-picker', OptionPicker)
   app.component('auth-gate', AuthGate)
+  app.component('debug-notice', DebugNotice)
+  app.component('platform-notice', PlatformNotice)
 
   return { app }
 }

@@ -18,8 +18,7 @@ const stats = computed(() => data.value ? [
 const pending = computed(() => data.value ? [
   { label: '招工审核', count: data.value.jobs.pending, path: '/jobs' },
   { label: '简历审核', count: data.value.resumePending, path: '/resumes' },
-  { label: '实名与企业认证', count: data.value.realNamePending + data.value.enterprisePending, path: '/verifications' },
-  { label: '黑名单审核', count: data.value.blacklistPending, path: '/blacklist' },
+  { label: '企业认证', count: data.value.enterprisePending, path: '/verifications' },
   { label: '举报处理', count: data.value.reportsPending, path: '/reports' },
   { label: '客服反馈', count: data.value.pendingFeedback, path: '/feedback' }
 ] : [])

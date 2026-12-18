@@ -17,7 +17,7 @@ function runtime(file, api) {
   const session = { authReady: true, userInfo: { id: 'employer-a' } }
   const modals = []
   const context = vm.createContext({
-    api,
+    api, SelectionSheet: {},
     session,
     salaryText: () => '',
     uni: {
@@ -33,6 +33,8 @@ function runtime(file, api) {
   vm.runInContext(script, context)
   const page = context.component.data()
   for (const [name, fn] of Object.entries(context.component.methods)) page[name] = fn.bind(page)
+  for (const [name, fn] of Object.entries(context.component.computed || {})) Object.defineProperty(page,name,{get:fn.bind(page)})
+  page.$refs={topSheet:{open(){},close(){}}}
   return { page, session, modals }
 }
 
@@ -57,7 +59,7 @@ test('zero fees are preserved and failed job requests expose a retryable error',
     getEmployerJobs: async () => {
       throw new Error('offline')
     },
-    getWallet: async () => ({ data: { topCost: 0, refreshCost: 0 } })
+    getWallet: async () => ({ data: { topCost: 0, refreshCost: 0, topDays: 7 } })
   })
   await page.load()
   assert.equal(page.wallet.topCost, 0)
@@ -74,9 +76,10 @@ test('repeated paid actions share one confirmation and cannot charge after logou
       charges++
     }
   })
-  page.wallet.topCost = 0
-  page.promote({ id: 'job' })
-  page.promote({ id: 'job' })
+  page.wallet.topCost = 0; page.wallet.topDays = 7
+  page.promote({ id: 'job',expireAt:Date.now()+10*86400000 })
+  page.confirmTop()
+  page.confirmTop()
   assert.equal(modals.length, 1)
   assert.equal(page.actionBusy, true)
   session.userInfo = null

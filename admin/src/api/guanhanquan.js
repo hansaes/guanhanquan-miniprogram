@@ -35,6 +35,11 @@ http.interceptors.response.use(
 )
 
 export const api = {
+  uploadImage: (file, dir = 'admin') => {
+    const data = new FormData()
+    data.append('file', file)
+    return http.post('/files', data, { params: { dir }, timeout: 60000 })
+  },
   products: (kind, params) => http.get(`/admin/${kind}`, { params }),
   createProduct: (kind, data) => http.post(`/admin/${kind}`, data),
   updateProduct: (kind, id, data) => http.put(`/admin/${kind}/${encodeURIComponent(id)}`, data),
@@ -53,12 +58,15 @@ export const api = {
   overview: () => http.get('/admin/overview'),
 
   jobs: (params) => http.get('/admin/jobs', { params }),
+  jobDetail: (id) => http.get(`/admin/jobs/${encodeURIComponent(id)}`),
   /** @param {string} id @param {import('../../../contracts/architecture-v1').ReviewJobInput} data */
   reviewJob: (id, data) => http.post(`/admin/jobs/${encodeURIComponent(id)}/review`, data),
 
   users: (params) => http.get('/admin/users', { params }),
+  exportUsers: (data) => http.post('/admin/users/export', data, { timeout: 60000 }),
   userDetail: (id) => http.get(`/admin/users/${id}`),
-  setUserStatus: (id, status) => http.post(`/admin/users/${id}/status`, { status }),
+  setMiniAdmin: (id, enabled) => http.post(`/admin/users/${id}/mini-admin`, { enabled }),
+  setUserStatus: (id, status, reason = '') => http.post(`/admin/users/${id}/status`, { status, reason }),
 
   verifications: (params) => http.get('/admin/verifications', { params }),
   reviewVerification: (id, data) => http.post(`/admin/verifications/${id}/review`, data),
@@ -81,6 +89,7 @@ export const api = {
   deleteBanner: (id) => http.delete(`/admin/banners/${id}`),
 
   finance: (params) => http.get('/admin/finance', { params }),
+  financeDetail: (id) => http.get(`/admin/finance/${encodeURIComponent(id)}`),
 
   feedback: (params) => http.get('/admin/feedback', { params }),
   handleFeedback: (id, data) => http.post(`/admin/feedback/${id}/handle`, data)

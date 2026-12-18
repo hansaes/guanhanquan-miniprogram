@@ -7,6 +7,7 @@ async function build({ config, db, pool, wechat, logger = false, closePool = fal
   process.env.ADMIN_SECRET = config.adminSecret
   process.env.CONTACT_KEY = config.contactKey
   process.env.PHONE_SALT = config.phoneSalt
+  process.env.ADMIN_INIT_USERNAME = config.adminInitUsername || 'admin'
   if (config.adminInitPassword) process.env.ADMIN_INIT_PASSWORD = config.adminInitPassword
   else delete process.env.ADMIN_INIT_PASSWORD
   process.env.PAY_SUB_MCH_ID = config.wechat.mchId || ''

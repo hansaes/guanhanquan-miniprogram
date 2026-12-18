@@ -21,13 +21,13 @@ export default {
 .selection-field {
   display: flex;
   align-items: center;
-  min-height: 52px;
-  padding: 18rpx 0;
-  gap: 16rpx;
+  min-height: var(--form-row-height, 52px);
+  padding: var(--form-row-padding, 18rpx) 0;
+  gap: var(--form-row-gap, 16rpx);
   border-bottom: 1rpx solid #edf0f4;
 }
 .field-label {
-  width: 150rpx;
+  width: var(--form-label-width, 150rpx);
   flex-shrink: 0;
   font-size: var(--font-body);
   color: var(--muted);

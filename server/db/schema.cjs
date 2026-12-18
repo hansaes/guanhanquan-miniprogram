@@ -18,23 +18,25 @@ const schema = {
   categories: table('categories', { text: 'key name description icon', integer: 'sort', boolean: 'enabled' }),
   configs: table('configs', { text: 'key', json: 'value' }),
   jobs: table('jobs', {
-    text: 'title jobType workArea workAddress duration certificateReq ageLimit techReq otherReq otherBenefits contactName contactPhoneEnc employerName employerAvatar rejectReason',
+    text: 'title intro jobType workArea workAddress duration certificateReq ageLimit techReq otherReq otherBenefits contactName contactPhoneEnc employerName employerAvatar rejectReason',
     reference: 'ownerOpenid categoryId', number: 'salary latitude longitude',
-    integer: 'salaryUnit payType accommodation travelReimburse workerCount genderLimit status viewCount applyCount version',
-    boolean: 'wechatSame isUrgent isTop requestTop employerVerified', timestamp: 'priorityAt expireAt topExpireAt'
+    integer: 'salaryUnit payType accommodation travelReimburse workerCount genderLimit status viewCount applyCount version minAge maxAge',
+    boolean: 'wechatSame isUrgent isTop requestTop employerVerified', timestamp: 'priorityAt expireAt topExpireAt reportHiddenAt deletionRequestedAt'
   }),
   resumes: table('resumes', {
     text: 'name avatar certificateInfo workExperience techDescription expectArea expectSalary availableTime contactPhoneEnc contactPhone wechat rejectReason',
     array: 'jobTypes certificateImages', integer: 'status reviewStatus', timestamp: 'deletedAt'
   }),
   applications: table('applications', {
-    reference: 'jobId employerOpenid workerOpenid', text: 'jobTitle workerName workerPhoneEnc workerPhone coverLetter status'
+    reference: 'jobId employerOpenid workerOpenid', text: 'originalJobId jobTitle workerName workerPhoneEnc workerPhone coverLetter status'
   }),
   wallet: table('wallet', { reference: 'openid', integer: 'type', number: 'amount', text: 'businessType businessId remark' }),
   orders: table('orders', {
     reference: 'openid', text: 'outTradeNo status type transactionId', number: 'amount', integer: 'fen', timestamp: 'paidAt', json: 'raw'
   }),
   unlocks: table('unlocks', { reference: 'openid jobId' }),
+  resumeUnlocks: table('resume_unlocks', { reference: 'openid resumeId' }),
+  applicationUnlocks: table('application_unlocks', { reference: 'openid applicationId' }),
   favorites: table('favorites', { reference: 'openid jobId' }),
   notifications: table('notifications', { reference: 'openid', text: 'title content', integer: 'type', boolean: 'isRead' }),
   reviews: table('reviews', { reference: 'fromOpenid toOpenid jobId', text: 'fromName content', number: 'rating' }),
@@ -43,7 +45,7 @@ const schema = {
     reference: 'reporterOpenid reviewerId revokedBy', integer: 'reasonType status', array: 'evidence', timestamp: 'reviewedAt revokedAt'
   }),
   reports: table('reports', {
-    reference: 'reporterOpenid jobId handlerId', text: 'bossPhone reason handleRemark', integer: 'reportType status', array: 'evidence', timestamp: 'handleTime'
+    reference: 'reporterOpenid jobId handlerId', text: 'originalJobId bossPhone reason handleRemark', integer: 'reportType status', array: 'evidence', timestamp: 'handleTime'
   }),
   feedback: table('feedback', {
     reference: 'openid', text: 'content contact handleRemark', integer: 'type status', array: 'images', timestamp: 'handleTime'
@@ -59,7 +61,7 @@ const schema = {
   banners: table('banners', { text: 'imageUrl link title', integer: 'sort', boolean: 'enabled' }),
   announcements: table('announcements', { text: 'title content', boolean: 'enabled pinned', timestamp: 'expireAt' }),
   auditLogs: table('audit_logs', { reference: 'adminId', text: 'username method path targetId' }),
-  uploads: table('uploads', { reference: 'openid', text: 'filename mimeType dir', integer: 'size' })
+  uploads: table('uploads', { reference: 'openid adminId', text: 'filename mimeType dir', integer: 'size' })
 }
 schema.users.fields._openid = { column: 'openid', type: 'text' }
 schema.resumes.fields._openid = { column: 'openid', type: 'reference' }

@@ -1,4 +1,5 @@
 const L = require('../lib')
+const { load: loadContent } = require('./content')
 
 /* ---------- 评价 ---------- */
 exports.createReview = async (ctx) => {
@@ -108,14 +109,16 @@ exports.favorites = async (ctx) => {
   const jobs = await L.db().collection('jobs').where({ _id: L.cmd().in(ids) }).get()
   const map = {}
   jobs.data.forEach((j) => { map[j._id] = j })
-  const records = favs.data.filter((f) => map[f.jobId]).map((f) => {
+  const records = await Promise.all(favs.data.filter((f) => map[f.jobId]).map(async (f) => {
     const j = map[f.jobId]
+    const visible = (j.status === 1 && j.expireAt > Date.now()) || j.ownerOpenid === ctx.openid
     return {
-      id: j._id, title: j.title, salary: j.salary, salaryUnit: j.salaryUnit || 1,
-      workArea: j.workArea, duration: j.duration, isTop: !!j.isTop,
+      ...require('./jobs').brief(j),
+      intro: visible ? require('../job-post').body(j) : '',
+      images: visible ? await require('../job-post').images(ctx, j.images || []) : [],
       status: j.status, favoritedAt: f.createdAt
     }
-  })
+  }))
   return L.ok(L.listResult(records, total, page, pageSize))
 }
 
@@ -181,19 +184,42 @@ exports.enrollTraining = async (ctx) => {
 /* ---------- 举报 ---------- */
 exports.createReport = async (ctx) => {
   const d = ctx.data || {}
-  if (!d.reportType) return L.fail('请选择举报类型')
+  if (!(await loadContent()).dictionaries.reportTypes.some(item => item.enabled !== false && item.value === Number(d.reportType))) return L.fail('请选择举报类型')
+  if (typeof d.jobId !== 'string' || !d.jobId) return L.fail('请选择要举报的帖子')
+  if (typeof d.reason !== 'string' || d.reason.trim().length < 5 || d.reason.length > 500) return L.fail('请填写5–500字的举报说明')
+  if (d.evidence !== undefined && (!Array.isArray(d.evidence) || d.evidence.length > 3 || d.evidence.some(id => typeof id !== 'string' || !id.trim() || id.length > 1000))) return L.fail('最多上传3张有效的图片凭证')
+  const found = await L.db().collection('jobs').doc(d.jobId).get().catch(() => null)
+  const job = found && found.data
+  if (!job || ![1, 6].includes(job.status)) return L.fail('帖子已下架或不存在', 404)
+  if (job.ownerOpenid === ctx.openid) return L.fail('不能举报自己发布的帖子', 400)
+  const reports = L.db().collection('reports')
+  const previous = await reports.where({ jobId: d.jobId, reporterOpenid: ctx.openid, status: L.cmd().in([0, 1]) }).limit(1).get()
+  if (previous.data.length) return L.ok({ id: previous.data[0]._id, alreadyReported: true })
+  const now = Date.now()
   const add = await L.db().collection('reports').add({
     data: {
       reporterOpenid: ctx.openid,
       jobId: d.jobId || '',
       bossPhone: d.bossPhone || '',
       reportType: Number(d.reportType),
-      reason: String(d.reason || '').slice(0, 500),
-      evidence: Array.isArray(d.evidence) ? d.evidence.slice(0, 9) : [],
+      reason: d.reason.trim(),
+      evidence: d.evidence || [],
       status: 0,
-      createdAt: Date.now()
+      createdAt: now
     }
   })
+  const minutes = Number(await L.getConfig('reportWindowMinutes', 60))
+  const threshold = Number(await L.getConfig('reportThreshold', 3))
+  // The HTTP transaction and unique active-reporter index make this count atomic.
+  const count = (await reports.where({ jobId: d.jobId, status: L.cmd().in([0, 1]), createdAt: L.cmd().gte(now - minutes * 60000) }).count()).total
+  if (job.status === 1 && count >= threshold) {
+    await L.db().collection('jobs').doc(d.jobId).update({ data: { status: 6, reportHiddenAt: now, isTop: false, updatedAt: now } })
+    await L.db().collection('notifications').add({ data: {
+      openid: job.ownerOpenid, title: '招工信息等待举报审核',
+      content: `「${job.title}」在短时间内收到多名用户举报，已暂停展示，等待管理员审核。`,
+      type: 2, isRead: false, createdAt: now
+    } })
+  }
   return L.ok({ id: add._id })
 }
 

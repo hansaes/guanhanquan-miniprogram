@@ -1,0 +1,25 @@
+[Unit]
+Description=Guanhanquan API
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ghq
+Group=ghq
+WorkingDirectory=/opt/guanhanquan/current/server
+Environment=NODE_ENV=production
+EnvironmentFile=/etc/guanhanquan/api.env
+ExecStart=/usr/local/bin/node index.cjs
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/guanhanquan/uploads
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

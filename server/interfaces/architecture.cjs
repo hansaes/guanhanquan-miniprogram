@@ -19,10 +19,10 @@ function registerArchitectureRoutes(app, { pool, db, config }) {
   const routes = [
     ['POST', '/admin/jobs/:id/review', contracts.reviewJob, contracts.idParams,
       (actor, params, body) => recruitment.reviewJob(actor, params.id, body)],
-    ['POST', '/insurances/purchase/:id', contracts.paidCommand, contracts.idParams,
-      (actor, params, body) => wallet.purchaseInsurance(actor, params.id, body)],
-    ['POST', '/jobs/top/:id', contracts.paidCommand, contracts.idParams,
+    ['POST', '/jobs/top/:id', contracts.topJob, contracts.idParams,
       (actor, params, body) => recruitment.promoteJob(actor, params.id, 'top', body)],
+    ['POST', '/jobs/top-cancel/:id', contracts.cancelTop, contracts.idParams,
+      (actor, params, body) => recruitment.cancelTop(actor, params.id, body)],
     ['POST', '/jobs/refresh/:id', contracts.paidCommand, contracts.idParams,
       (actor, params, body) => recruitment.promoteJob(actor, params.id, 'refresh', body)],
     ['POST', '/jobs/apply/:id', contracts.applyJob, contracts.idParams,
@@ -40,7 +40,7 @@ function registerArchitectureRoutes(app, { pool, db, config }) {
     app.route({
       method, url: '/api' + path,
       schema: { ...(body ? { body } : {}), ...(params ? { params } : {}),
-        querystring: method === 'GET' ? contracts.pagination : contracts.empty },
+        querystring: method === 'GET' ? { ...contracts.pagination, properties: { ...contracts.pagination.properties, asset: { enum: ['points'] } } } : contracts.empty },
       validatorCompiler: ({ schema }) => validator.compile(schema),
       preValidation: async req => { if (method === 'POST' && req.body === undefined) req.body = {} },
       handler: async (req) => {

@@ -3,6 +3,8 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { randomUUID } = require('node:crypto')
+const { readdir } = require('node:fs/promises')
+const { join } = require('node:path')
 const { createDatabase } = require('../db/index.cjs')
 const { migrate } = require('../db/migrate.cjs')
 const { schema } = require('../db/schema.cjs')
@@ -41,7 +43,8 @@ test('PostgreSQL persistence and transaction guarantees', { skip: !process.env.T
     }
     assert.equal(columns.rows.find((row) => row.table_name === 'jobs' && row.column_name === 'created_at').data_type, 'timestamp with time zone')
     assert.equal(columns.rows.find((row) => row.table_name === 'wallet' && row.column_name === 'amount').data_type, 'numeric')
-    assert.equal((await pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count, '1')
+    const migrations = (await readdir(join(__dirname, '../db'))).filter(name => /^\d+_.+\.sql$/.test(name)).sort()
+    assert.deepEqual((await pool.query('SELECT version FROM schema_migrations ORDER BY version')).rows.map(row => row.version), migrations)
   })
 
   await t.test('typed values, arrays, optional attrs and enterprise profile retain the cloud API shape', async () => {

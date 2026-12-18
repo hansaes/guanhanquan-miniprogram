@@ -22,9 +22,24 @@ html:not(.dark) #app .sidebar-container .el-menu-item.is-active > * {
 .el-table th.el-table__cell { height: 46px; font-weight: 600; }
 .el-table td.el-table__cell { padding: 12px 0; }
 .el-dialog { border-radius: 12px; max-width: calc(100vw - 32px); }
+.ghq-editor-dialog { display: flex; flex-direction: column; max-height: 90vh; margin-top: 5vh; margin-bottom: 5vh; }
+.ghq-editor-dialog .el-dialog__header, .ghq-editor-dialog .el-dialog__footer { flex-shrink: 0; }
+.ghq-editor-dialog .el-dialog__body { min-height: 0; overflow-y: auto; }
 .el-drawer { max-width: 100vw; }
 .page-card .el-pagination { flex-wrap: wrap; row-gap: 10px; }
 .page-card .el-alert { margin-bottom: 16px; }
+.page-card .el-form--inline { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-bottom: 20px; }
+.page-card .el-form--inline .el-form-item { margin: 0; min-width: 0; max-width: 100%; }
+.page-card .el-form--inline > .el-button { margin: 0; }
+.page-card .el-form--inline .el-form-item__content { min-width: 0; }
+.table-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; min-height: 32px; }
+.table-selection, .table-export-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.table-selection { color: var(--el-text-color-regular); font-size: 14px; }
+.table-export-actions { margin-left: auto; }
+.table-toolbar .el-button + .el-button { margin-left: 0; }
+.business-table .el-table__cell { vertical-align: middle; }
+.business-table .table-actions .cell { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.business-table .table-actions .el-button + .el-button { margin-left: 0; }
 @media (max-width: 760px) {
   .page-card { padding: 16px; overflow-x: auto; }
   .main-content { margin: 16px !important; }

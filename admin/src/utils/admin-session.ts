@@ -1,5 +1,5 @@
-export const sessionTokenKey = "ghq_admin_token";
-export const sessionUserKey = "ghq-admin-user";
+export const sessionTokenKey = import.meta.env.MODE === "debug" ? "ghq_debug_admin_token" : "ghq_admin_token";
+export const sessionUserKey = import.meta.env.MODE === "debug" ? "ghq-debug-admin-user" : "ghq-admin-user";
 
 export function clearAdminSession() {
   localStorage.removeItem(sessionTokenKey);

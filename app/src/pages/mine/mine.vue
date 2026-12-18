@@ -26,7 +26,6 @@
           </button>
           <view v-if="isLoggedIn" class="profile-badges">
             <text v-if="localUser?.id" class="id-badge">ID: {{ localUser.id.slice(-6) }}</text>
-            <text v-if="certification" class="verified-badge">{{ certification }}</text>
           </view>
           <button role="button" v-else class="login" @tap="login">登录 / 注册</button>
         </view>
@@ -42,26 +41,22 @@
             </text>
             <text>我的积分</text>
           </button>
-          <view class="wallet-divider" />
-          <button class="wallet-item" role="button" @tap="checkLogin('/pages/wallet/index')">
-            <text class="wallet-number">
-              {{
-                isLoggedIn && walletReady && !walletError
-                  ? '¥ ' + Number(walletInfo.balance).toFixed(2)
-                  : '—'
-              }}
+          <view class="sign-in">
+            <button
+              class="wallet-button"
+              role="button"
+              :loading="signing"
+              :disabled="walletLoading || signing || (!walletError && (!walletReady || walletInfo.signedToday))"
+              @tap="walletError ? loadWallet() : signIn()"
+            >
+              {{ signInLabel }}
+            </button>
+            <text v-if="walletReady && !walletError && walletInfo.signInDays > 0" class="sign-in-days">
+              累计签到 {{ walletInfo.signInDays }} 天
             </text>
-            <text>钱包余额</text>
-          </button>
-          <button
-            class="wallet-button"
-            role="button"
-            :disabled="walletLoading"
-            @tap="walletError ? loadWallet() : checkLogin('/pages/wallet/index')"
-          >
-            {{ walletError ? '重试' : '充值' }}
-          </button>
+          </view>
         </view>
+        <debug-notice />
         <view class="ui-card quick-services">
           <button
             role="button"
@@ -73,7 +68,7 @@
             <view class="quick-icon tone-blue">
               <uni-icons type="staff-filled" size="26" color="#2563eb" />
             </view>
-            <text>我的招工</text>
+            <text>我的发布</text>
           </button>
           <button
             role="button"
@@ -115,9 +110,6 @@
           >
             <uni-icons :type="item.icon" size="23" :color="tones[item.tone]" />
             <text class="service-label">{{ item.label }}</text>
-            <text v-if="item.value === 'realname' && certification" class="verified-status">
-              已认证
-            </text>
             <uni-icons type="right" size="16" color="#bdc4ce" />
           </button>
         </view>
@@ -136,10 +128,20 @@
             class="service-row"
             role="button"
             hover-class="service-pressed"
-            @tap="switchToEmployer"
+            @tap="checkLogin('/pages/employer/applicants/list')"
+          >
+            <uni-icons type="personadd" size="23" color="#929baa" />
+            <text class="service-label">收到的报名</text>
+            <uni-icons type="right" size="16" color="#bdc4ce" />
+          </button>
+          <button
+            class="service-row"
+            role="button"
+            hover-class="service-pressed"
+            @tap="checkLogin('/pages/employer/resume/index')"
           >
             <uni-icons type="staff" size="23" color="#929baa" />
-            <text class="service-label">招工管理</text>
+            <text class="service-label">找工人</text>
             <uni-icons type="right" size="16" color="#bdc4ce" />
           </button>
           <button
@@ -177,14 +179,16 @@ export default {
       walletReady: false,
       walletLoading: false,
       walletOwner: '',
+      walletRequestId: 0,
+      signing: false,
       tones: { blue: '#2563eb', green: '#16a05a', orange: '#ed670d', purple: '#9250dc' },
       stats: { applicationCount: 0, favoriteCount: 0, certificationCount: 0 },
       localUser: null,
-      wallet: { points: 0, balance: 0 }
+      wallet: { points: 0 }
     }
   },
   computed: {
-    ...mapState(['userType', 'userInfo']),
+    ...mapState(['userInfo']),
     isLoggedIn() {
       return !!this.session.userInfo?.id
     },
@@ -192,13 +196,15 @@ export default {
     displayName() {
       return this.localUser ? this.localUser.nickname || '工友' : '未登录'
     },
-    // 计算用户认证状态
-    certification() {
-      return this.localUser && this.localUser.realNameVerified ? '已实名' : ''
-    },
     // 计算用户资产信息
     walletInfo() {
       return this.wallet
+    },
+    signInLabel() {
+      if (this.walletError) return '重新加载'
+      if (!this.walletReady || this.walletLoading) return '加载中'
+      if (this.signing) return '签到中'
+      return this.wallet.signedToday ? '今日已签到' : '签到 +' + this.wallet.signInPoints + ' 积分'
     },
     // 计算统计数据
     statsInfo() {
@@ -216,26 +222,62 @@ export default {
       if (this.walletOwner !== this.localUser?.id) {
         this.walletOwner = this.localUser?.id || ''
         this.walletReady = false
+        this.walletError = false
+        this.walletLoading = false
+        this.signing = false
+        this.wallet = { points: 0 }
+        this.walletRequestId++
       }
       this.refreshProfile()
       this.loadWallet()
     },
     async loadWallet() {
-      if (!this.localUser || this.walletLoading) return
+      if (!this.localUser || this.walletLoading || this.signing) return
       this.walletLoading = true
       const owner = this.localUser.id
+      const requestId = ++this.walletRequestId
       try {
         const res = await api.getWallet()
-        if (owner !== session.userInfo?.id) return
-        const d = res.data || {}
+        if (requestId !== this.walletRequestId || owner !== session.userInfo?.id) return
         this.walletError = false
-        this.wallet = { points: d.points || 0, balance: d.balance || 0 }
+        this.wallet = res.data
         this.walletReady = true
       } catch (e) {
-        if (owner === session.userInfo?.id) this.walletError = true
+        if (requestId === this.walletRequestId && owner === session.userInfo?.id) this.walletError = true
       } finally {
-        this.walletLoading = false
+        if (requestId === this.walletRequestId) this.walletLoading = false
       }
+    },
+    async signIn() {
+      if (!this.isLoggedIn) return this.login()
+      if (!this.walletReady || this.walletError || this.walletLoading || this.signing || this.wallet.signedToday) return
+      const owner = session.userInfo.id
+      const requestId = ++this.walletRequestId
+      this.signing = true
+      let refresh = false
+      try {
+        const res = await api.signIn()
+        if (requestId !== this.walletRequestId || owner !== session.userInfo?.id) return
+        this.wallet = {
+          ...this.wallet,
+          points: res.data.totalPoints,
+          signedToday: true,
+          signInDays: res.data.signInDays
+        }
+        uni.showToast({ title: '+' + res.data.points + ' 积分', icon: 'success' })
+      } catch (e) {
+        if (requestId !== this.walletRequestId || owner !== session.userInfo?.id) return
+        if (e?.code === 409) {
+          this.wallet.signedToday = true
+          refresh = true
+          uni.showToast({ title: '今日已签到', icon: 'none' })
+        } else {
+          uni.showToast({ title: '签到失败，请重试', icon: 'none' })
+        }
+      } finally {
+        if (requestId === this.walletRequestId) this.signing = false
+      }
+      if (refresh) await this.loadWallet()
     },
     async loadStats() {
       if (!this.isLoggedIn) return
@@ -246,8 +288,7 @@ export default {
         ])
         this.stats = {
           applicationCount: (apps.data && apps.data.total) || 0,
-          favoriteCount: (favs.data && favs.data.total) || 0,
-          certificationCount: this.userInfo && this.userInfo.realNameVerified ? 1 : 0
+          favoriteCount: (favs.data && favs.data.total) || 0
         }
       } catch (e) {}
     },
@@ -299,9 +340,6 @@ export default {
     // 跳转到登录页
     login() {
       goLogin('/pages/mine/mine')
-    },
-    switchToEmployer() {
-      uni.navigateTo({ url: '/pages/employer/index' })
     },
     // 页面跳转
     navigateTo(url) {
@@ -405,11 +443,15 @@ export default {
 .mine-body {
   padding: 0 32rpx;
 }
+.mine-body :deep(.debug-notice) {
+  margin-bottom: 24rpx;
+  border-radius: 16rpx;
+}
 .wallet-card {
   position: relative;
   margin-top: -64rpx;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 1px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 24rpx;
   background: #fff;
@@ -440,22 +482,30 @@ export default {
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
-.wallet-divider {
-  width: 1rpx;
-  height: 80rpx;
-  background: var(--line);
+.sign-in {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12rpx;
+}
+.sign-in-days {
+  font-size: var(--font-caption);
+  color: var(--muted);
 }
 .wallet-button {
-  grid-column: 1 / -1;
-  width: 100%;
   margin: 0;
   background: var(--primary-soft);
   color: var(--primary);
   border-radius: 16rpx;
   font-size: var(--font-small);
-  line-height: 44px;
-  min-height: 44px;
-  padding: 0 28rpx;
+  line-height: 48px;
+  min-height: 48px;
+  padding: 0 24rpx;
+}
+.wallet-button[disabled] {
+  background: var(--canvas);
+  color: var(--muted);
+  opacity: 1;
 }
 .quick-services {
   display: flex;

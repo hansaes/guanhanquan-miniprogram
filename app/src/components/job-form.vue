@@ -1,585 +1,207 @@
 <template>
   <view class="publish" :class="{ 'publish-tab': tab }">
-    <cu-custom :isBack="!tab">
-      <template #content>{{ editingId ? '编辑招工' : '发布招工' }}</template>
-    </cu-custom>
-
-    <page-state
-      v-if="loading || loadError"
-      :loading="loading"
-      :error="loadError"
-      @retry="initialize"
-    />
-    <view v-else>
-      <view class="card">
-        <view class="section-title">基础信息</view>
-
-        <option-picker
-          title="选择工种"
-          field-label="工种"
-          :options="categoryNames"
-          :value="categories.findIndex((c) => c.id === form.categoryId)"
-          :display-value="categoryName"
-          @change="onCategory"
-          required
-        />
-
-        <view class="row">
-          <text class="label">岗位名称</text>
-          <input
-            aria-label="岗位名称"
-            class="input"
-            v-model="form.title"
-            :placeholder="categoryName || '默认与工种相同'"
-            maxlength="20"
-          />
+    <cu-custom :isBack="!tab"><template #content>{{ editingId ? '编辑招工' : '发布招工' }}</template></cu-custom>
+    <page-state v-if="loading || loadError" :loading="loading" :error="loadError" @retry="initialize" />
+    <view v-else class="composer">
+      <input :key="titleRevision" class="title-input" aria-label="招工标题" :value="form.title" @input="onTitleInput" @blur="onTitleBlur" maxlength="40" :disabled="busy" placeholder="标题（必填，最多40字）" />
+      <textarea :key="bodyRevision" class="post-input" aria-label="招工内容" :value="form.intro" @input="onBodyInput" auto-height maxlength="5000"
+        :disabled="busy" :cursor-spacing="80" @blur="onBodyBlur" placeholder="写下招工信息，如项目、工种、待遇和要求…" />
+      <text class="word-count">{{ form.intro.length }} / 5000</text>
+      <view class="images">
+        <view v-for="(image, index) in images" :key="image" class="image-item">
+          <button class="image-preview" role="button" :aria-label="'预览图片' + (index + 1)" @tap="preview(index)"><image :src="image" mode="aspectFill" /></button>
+          <button class="image-remove" role="button" :aria-label="'删除图片' + (index + 1)" :disabled="busy" @tap="remove(index)"><uni-icons type="closeempty" size="16" color="#fff" /></button>
         </view>
-
-        <view class="row">
-          <text class="label required">薪资</text>
-          <input
-            aria-label="薪资"
-            class="input"
-            type="number"
-            v-model="form.salary"
-            :disabled="salaryUnit === 4"
-            :placeholder="salaryUnit === 4 ? '面议' : '如 550'"
-          />
-          <option-picker
-            title="薪资单位"
-            :options="unitOptions"
-            :value="unitIndex"
-            @change="onUnitChange"
-          >
-            <view class="unit-picker">
-              {{ unitOptions[unitIndex] }}
-              <uni-icons type="bottom" size="12" color="#2563eb" />
-            </view>
-          </option-picker>
-        </view>
-
-        <view class="row">
-          <text class="label">工期</text>
-          <input
-            aria-label="工期"
-            class="input"
-            v-model="form.duration"
-            placeholder="如：工期到年底 / 两个多月"
-            maxlength="30"
-          />
-        </view>
-
-        <region-picker
-          label="工作地区"
-          :value="region"
-          :address="form.workArea"
-          required
-          @change="onRegion"
-        />
-
-        <view class="row">
-          <text class="label">详细地址</text>
-          <input
-            aria-label="详细地址"
-            class="input"
-            v-model="form.workAddress"
-            placeholder="选填，具体项目地址"
-            maxlength="60"
-          />
-        </view>
+        <button v-if="images.length < 9" class="image-add" role="button" aria-label="添加图片" :disabled="busy" @tap="chooseImages"><uni-icons type="plusempty" size="32" color="#929ba9" /></button>
       </view>
-
-      <view class="card">
-        <view class="section-title">岗位要求</view>
-
-        <option-picker
-          title="证书要求"
-          field-label="证书"
-          :options="certOptions"
-          :value="dictionary('certificates').findIndex((x) => x.value === form.certificateReq)"
-          :display-value="labelFor('certificates', form.certificateReq, form.certificateReq)"
-          @change="setChoice('certificateReq', 'certificates', $event)"
-        />
-
-        <view class="row">
-          <text class="label">年龄</text>
-          <input
-            aria-label="年龄限制"
-            class="input"
-            v-model="form.ageLimit"
-            placeholder="如：55 岁以下 / 不超 55 虚岁"
-            maxlength="20"
-          />
-        </view>
-
-        <view class="row">
-          <text class="label">技术</text>
-          <input
-            aria-label="技术要求"
-            class="input"
-            v-model="form.techReq"
-            placeholder="如：能包口 / 焊缝探伤"
-            maxlength="40"
-          />
-        </view>
-
-        <view class="row column">
-          <text class="label">其他</text>
-          <textarea
-            aria-label="其他要求"
-            class="textarea"
-            v-model="form.otherReq"
-            maxlength="200"
-            placeholder="填写岗位所需的其他条件"
-          />
-        </view>
+      <view class="post-tools">
+        <region-picker v-if="!busy" class="location-picker" :value="region" :address="form.workArea" allow-all label="添加位置" @change="onRegion">
+          <view class="tool"><uni-icons type="location-filled" size="18" color="#2563eb" /><text>{{ form.workArea || '添加位置' }}</text></view>
+        </region-picker>
+        <button v-if="form.workArea" class="tool clear-location" aria-label="移除位置" :disabled="busy" @tap="clearLocation"><uni-icons type="closeempty" size="16" color="#657287" /></button>
+        <button class="tool contact-tool" role="button" aria-label="编辑联系方式（必填）" :disabled="busy" @tap="openContact"><uni-icons type="phone" size="18" color="#2563eb" /><text>联系方式<text class="required">*</text></text><text>{{ contactSummary }}</text><uni-icons type="compose" size="16" color="#657287" /></button>
       </view>
-
-      <view class="card">
-        <view class="section-title">待遇</view>
-
-        <option-picker
-          title="发薪方式"
-          field-label="发薪"
-          :options="payOptions"
-          :value="indexFor('payTypes', form.payType)"
-          :display-value="labelFor('payTypes', form.payType)"
-          @change="setChoice('payType', 'payTypes', $event)"
-        />
-
-        <option-picker
-          title="食宿安排"
-          field-label="食宿"
-          :options="accOptions"
-          :value="indexFor('accommodation', form.accommodation)"
-          :display-value="labelFor('accommodation', form.accommodation)"
-          @change="setChoice('accommodation', 'accommodation', $event)"
-        />
-
-        <option-picker
-          title="路费报销"
-          field-label="路费"
-          :options="travelOptions"
-          :value="indexFor('travel', form.travelReimburse)"
-          :display-value="labelFor('travel', form.travelReimburse)"
-          @change="setChoice('travelReimburse', 'travel', $event)"
-        />
-
-        <view class="row">
-          <text class="label">其他福利</text>
-          <input
-            aria-label="其他福利"
-            class="input"
-            v-model="form.otherBenefits"
-            placeholder="选填"
-            maxlength="40"
-          />
-        </view>
-      </view>
-
-      <view class="card">
-        <view class="section-title">联系方式</view>
-
-        <view class="row">
-          <text class="label required">联系人</text>
-          <input
-            aria-label="联系人"
-            class="input"
-            v-model="form.contactName"
-            placeholder="如：张 / 李老板"
-            maxlength="10"
-          />
-        </view>
-
-        <view class="row">
-          <text class="label required">电话</text>
-          <input
-            aria-label="联系电话"
-            class="input"
-            type="number"
-            v-model="form.contactPhone"
-            maxlength="11"
-            placeholder="11 位手机号"
-          />
-        </view>
-
-        <view class="row">
-          <text class="label">微信同号</text>
-          <switch
-            aria-label="微信同号"
-            :checked="form.wechatSame"
-            color="#2563eb"
-            @change="(e) => (form.wechatSame = e.detail.value)"
-          />
-        </view>
-
-        <view class="row">
-          <text class="label">急招</text>
-          <switch
-            aria-label="急招"
-            :checked="form.isUrgent"
-            color="#e54d42"
-            @change="(e) => (form.isUrgent = e.detail.value)"
-          />
-        </view>
-
-        <view class="row" v-if="!editingId">
-          <text class="label">审核后置顶</text>
-          <switch
-            aria-label="审核后置顶"
-            :checked="form.requestTop"
-            color="#fa8c16"
-            @change="(e) => (form.requestTop = e.detail.value)"
-          />
-          <text class="unit-picker">{{ topCost }} 积分</text>
-        </view>
-
-        <option-picker
-          v-if="!editingId"
-          title="招工有效期"
-          field-label="有效期"
-          :options="validLabels"
-          :value="validIndex"
-          :display-value="validLabels[validIndex]"
-          @change="onValidChange"
-        />
-      </view>
-
-      <view class="tip-box">提交后需平台审核。置顶将按页面显示扣除积分。</view>
-
+      <text v-if="submitError" class="submit-error" role="alert">{{ submitError }}</text>
       <view class="submit-bar">
-        <button role="button" class="submit" :loading="submitting" :disabled="submitting" @tap="submit">
-          {{ editingId ? '保存并重新审核' : '提交审核' }}
-        </button>
+        <platform-notice />
+        <button class="ui-button" role="button" :loading="submitting" :disabled="busy" @tap="submit">{{ editingId ? '保存并提交审核' : '发布招工' }}</button>
       </view>
+      <selection-sheet ref="contactSheet" title="联系方式" compact>
+        <view class="contact-form">
+          <view class="contact-row"><text>联系人<text class="required">*</text></text><input aria-label="联系人（必填）" aria-required="true" v-model="contactDraft.name" maxlength="20" placeholder="请输入联系人" /></view>
+          <view class="contact-row"><text>手机号</text><input aria-label="手机号" type="number" v-model="contactDraft.phone" maxlength="11" placeholder="与微信号至少填一项" /></view>
+          <view class="contact-row"><text>微信号</text><input aria-label="微信号" v-model="contactDraft.wechat" maxlength="64" placeholder="请输入微信号" /></view>
+          <text v-if="contactError" class="submit-error" role="alert">{{ contactError }}</text>
+          <button role="button" class="ui-button" @tap="saveContact">确定</button>
+        </view>
+      </selection-sheet>
     </view>
   </view>
 </template>
-
 <script>
 import api from '@/api/index.js'
-import { content, loadContent, dictionary, labelFor, indexFor } from '@/utils/content'
-
+import { loadContent } from '@/utils/content'
+import { editablePost } from '@/utils/post'
+import { cleanContactText } from '@/utils/contact-text'
+import SelectionSheet from './selection-sheet.vue'
+import PlatformNotice from './platform-notice.vue'
 export default {
+  components: { SelectionSheet, PlatformNotice },
   props: { jobId: { type: String, default: '' }, tab: Boolean },
   data() {
     return {
-      content,
-      loading: true,
-      loadError: '',
-      editingId: '',
-      categories: [],
-      region: [],
-      submitting: false,
-      unitIndex: 0,
-      validLabels: ['7 天', '15 天', '30 天'],
-      validIndex: 0,
-      topCost: 30,
-      form: {
-        categoryId: '',
-        title: '',
-        salary: '',
-        duration: '',
-        workArea: '',
-        workAddress: '',
-        certificateReq: '',
-        ageLimit: '',
-        techReq: '',
-        otherReq: '',
-        payType: 1,
-        accommodation: 1,
-        travelReimburse: 1,
-        otherBenefits: '',
-        contactName: '',
-        contactPhone: '',
-        wechatSame: false,
-        isUrgent: false,
-        requestTop: false
-      }
+      loading: true, loadError: '', editingId: '', submitting: false, choosing: false, submitError: '',
+      region: [], images: [], uploaded: {}, editingVersion: undefined, managingOther: false, contactError: '', bodyBlurAt: -1, bodyRevision: 0, titleBlurAt: -1, titleRevision: 0,
+      contactDraft: { name: '', phone: '', wechat: '' },
+      form: { title: '', intro: '', workArea: '', contactName: '', contactPhone: '', contactWechat: '' }
     }
   },
   computed: {
-    travelOptions() {
-      return dictionary('travel').map((x) => x.label)
-    },
-    accOptions() {
-      return dictionary('accommodation').map((x) => x.label)
-    },
-    payOptions() {
-      return dictionary('payTypes').map((x) => x.label)
-    },
-    certOptions() {
-      return dictionary('certificates').map((x) => x.label)
-    },
-    unitOptions() {
-      return dictionary('salaryUnits').map((x) => x.label)
-    },
-    categoryNames() {
-      return this.categories.map((c) => c.name)
-    },
-    categoryName() {
-      const c = this.categories.find((x) => String(x.id) === String(this.form.categoryId))
-      return c ? c.name : ''
-    },
-    salaryUnit() {
-      return (dictionary('salaryUnits')[this.unitIndex] || {}).value || 1
+    busy() { return this.submitting || this.choosing },
+    phone() { return this.form.contactPhone },
+    contactValid() { return !this.contactValidation(this.form.contactName, this.phone, this.form.contactWechat) },
+    contactSummary() {
+      const phone = this.phone ? this.phone.slice(0, 3) + '****' + this.phone.slice(-4) : ''
+      return [phone, this.form.contactWechat ? '微信号' : ''].filter(Boolean).join(' · ') || '请填写'
     }
   },
-  mounted() {
-    this.initialize()
-  },
+  mounted() { this.initialize() },
   methods: {
-    dictionary,
-    labelFor,
-    indexFor,
-    setChoice(field, key, event) {
-      const option = dictionary(key)[Number(event.detail.value)]
-      if (option) this.form[field] = option.value
+    onTitleInput(event) { if (event.timeStamp > this.titleBlurAt) this.form.title = event.detail.value },
+    onTitleBlur(event) { this.titleBlurAt = event.timeStamp; this.form.title = event.detail.value; this.cleanTitle() },
+    cleanTitle() {
+      const clean = cleanContactText(this.form.title, this.form.contactWechat).replace(/\s+/g, ' ').trim()
+      if (clean !== this.form.title.trim()) { this.form.title = clean; this.titleRevision++; uni.showToast({ title: '标题中的联系方式已清理', icon: 'none' }) }
+    },
+    onBodyInput(event) {
+      // uni-app throttles input events; ignore an input queued before the last blur.
+      if (event.timeStamp <= this.bodyBlurAt) return
+      this.form.intro = event.detail.value
+    },
+    onBodyBlur(event) {
+      this.bodyBlurAt = event.timeStamp
+      this.form.intro = event.detail.value
+      this.cleanBody()
+    },
+    cleanBody() {
+      const clean = cleanContactText(this.form.intro, this.form.contactWechat)
+      if (clean !== this.form.intro.trim()) {
+        this.form.intro = clean
+        // Recreate the blurred native field so its queued value sync cannot restore the old text.
+        this.bodyRevision++
+        uni.showToast({ title: '正文中的联系方式已清理', icon: 'none' })
+      }
     },
     async initialize() {
-      this.loading = true
-      this.loadError = ''
+      this.loading = true; this.loadError = ''
       try {
-        await loadContent()
-        this.unitIndex = indexFor('salaryUnits', 1)
-        const [categories, wallet] = await Promise.all([api.getCategories(), api.getWallet()])
-        this.categories = categories.data || []
-        this.topCost = wallet.data.topCost ?? 30
-        await this.prefillContact()
-        if (this.jobId) {
-          this.editingId = this.jobId
-          await this.loadJob(this.jobId)
-        }
-      } catch (e) {
-        this.loadError = '发布信息加载失败，请重试'
-      } finally {
-        this.loading = false
-      }
-    },
-    async loadCategories() {
-      try {
-        const res = await api.getCategories()
-        this.categories = res.data || []
-      } catch (e) {
-        uni.showToast({ title: '工种加载失败', icon: 'none' })
-      }
-    },
-    async prefillContact() {
-      try {
-        const res = await api.getUserProfile()
-        const u = res.data
-        if (u) {
-          this.form.contactName = this.form.contactName || u.nickname || ''
-          this.form.contactPhone = this.form.contactPhone || u.phone || ''
-        }
-      } catch (e) {}
+        const [, profile] = await Promise.all([loadContent(), api.getUserProfile()])
+        this.form.contactName = profile.data.nickname || ''
+        this.form.contactPhone = profile.data.phone || ''
+        this.form.contactWechat = profile.data.wechat || ''
+        if (this.jobId) { this.editingId = this.jobId; await this.loadJob(this.jobId) }
+      } catch (e) { this.loadError = e.message || '发布信息加载失败，请重试' }
+      finally { this.loading = false }
+      if (!this.loadError && !this.contactValid) { await this.$nextTick(); this.openContact() }
     },
     async loadJob(id) {
-      try {
-        const res = await api.getJobDetail(id)
-        const j = res.data || {}
-        this.form = Object.assign({}, this.form, {
-          categoryId: j.categoryId || '',
-          title: j.title || '',
-          salary: j.salary || '',
-          duration: j.duration || '',
-          workArea: j.workArea || '',
-          workAddress: j.workAddress || '',
-          certificateReq: j.certificateReq || '',
-          ageLimit: j.ageLimit || '',
-          techReq: j.techReq || '',
-          otherReq: j.otherReq || '',
-          payType: j.payType || 1,
-          accommodation: j.accommodation || 1,
-          travelReimburse: j.travelReimburse || 1,
-          otherBenefits: j.otherBenefits || '',
-          contactName: j.contactName || '',
-          contactPhone: j.contactPhone || '',
-          wechatSame: !!j.wechatSame,
-          isUrgent: !!j.isUrgent,
-          requestTop: false
-        })
-        this.unitIndex = Math.max(
-          0,
-          dictionary('salaryUnits').findIndex((x) => x.value === Number(j.salaryUnit || 1))
-        )
-        const left = Math.ceil((Number(j.expireAt || 0) - Date.now()) / 86400000)
-        this.validIndex = left > 15 ? 2 : left > 7 ? 1 : 0
-      } catch (e) {
-        throw e
-      }
+      const job = (await api.getJobDetail(id)).data
+      if (!job.isOwner && !job.canManage) throw new Error('无权编辑该帖子')
+      this.editingVersion = job.version
+      this.managingOther = !!job.canManage && !job.isOwner
+      this.form = { title: job.title || '', intro: editablePost(job), workArea: job.workArea || '', contactName: job.contactName || '', contactPhone: job.contactPhone || '', contactWechat: job.contactWechat ?? (job.wechatSame ? job.contactPhone || '' : '') }
+      this.images = [...(job.images || [])]
+      this.uploaded = Object.fromEntries(this.images.map(image => [image, image]))
     },
-    onCategory(e) {
-      const c = this.categories[Number(e.detail.value)]
-      if (!c) return
-      this.form.categoryId = c.id
-      if (!this.form.title) this.form.title = c.name
+    onRegion(event) { this.region = event.detail.value || []; this.form.workArea = [...new Set(this.region.filter(Boolean))].join(' ') },
+    clearLocation() { this.region = []; this.form.workArea = '' },
+    openContact() { this.contactError = ''; this.contactDraft = { name: this.form.contactName, phone: this.phone, wechat: this.form.contactWechat }; this.$refs.contactSheet.open() },
+    contactValidation(name, phone, wechat) {
+      if (!name.trim()) return '请填写联系人'
+      if (!phone.trim() && !wechat.trim()) return '手机号或微信号至少填写一项'
+      if (phone.trim() && !/^1\d{10}$/.test(phone.trim())) return '请填写正确的11位手机号'
+      if (wechat.trim() && !/^[a-zA-Z0-9_-]{1,64}$/.test(wechat.trim())) return '微信号仅支持字母、数字、下划线或横线，最多64位'
+      return ''
     },
-    onRegion(e) {
-      const picked = e.detail.value || []
-      this.region = picked
-      this.form.workArea = [...new Set(picked.filter(Boolean))].join(' ')
+    saveContact() {
+      const name = this.contactDraft.name.trim(), phone = this.contactDraft.phone.trim(), wechat = this.contactDraft.wechat.trim()
+      this.contactError = this.contactValidation(name, phone, wechat)
+      if (this.contactError) return
+      Object.assign(this.form, { contactName: name, contactPhone: phone, contactWechat: wechat })
+      this.submitError = ''; this.$refs.contactSheet.close()
     },
-    onUnitChange(e) {
-      this.unitIndex = Number(e.detail.value)
-      if (this.salaryUnit === 4) this.form.salary = ''
+    chooseImages() {
+      if (this.busy) return
+      this.choosing = true
+      uni.chooseImage({ count: 9 - this.images.length, sizeType: ['compressed'],
+        success: result => { this.images = [...new Set([...this.images, ...result.tempFilePaths])].slice(0, 9) },
+        fail: error => { if (!/cancel/i.test(error.errMsg || '')) this.submitError = '图片选择失败，请重试' },
+        complete: () => { this.choosing = false }
+      })
     },
-    onValidChange(e) {
-      this.validIndex = Number(e.detail.value)
-    },
+    preview(index) { uni.previewImage({ current: this.images[index], urls: this.images }) },
+    remove(index) { if (!this.busy) this.images.splice(index, 1) },
     validate() {
-      const f = this.form
-      if (!f.categoryId) return '请选择工种'
-      if (this.salaryUnit !== 4 && (!f.salary || Number(f.salary) <= 0)) return '请填写薪资'
-      if (!f.workArea) return '请填写工作地区'
-      if (!f.contactName) return '请填写联系人'
-      if (!/^1\d{10}$/.test(String(f.contactPhone))) return '请填写正确的手机号'
+      if (!this.form.title.trim() || this.form.title.trim().length > 40) return '请填写1–40字的标题'
+      if (!this.form.intro.trim() || this.form.intro.trim().length > 5000) return '请填写1–5000字的招工内容'
+      if (!this.contactValid) return '请填写联系方式'
       return ''
     },
     async submit() {
-      if (this.submitting || this.loading || this.loadError) return
-      const err = this.validate()
-      if (err) {
-        uni.showToast({ title: err, icon: 'none' })
-        return
-      }
+      if (this.busy || this.loading || this.loadError) return
+      this.cleanTitle()
+      this.cleanBody()
+      this.submitError = this.validate()
+      if (this.submitError) { if (!this.contactValid) this.openContact(); return }
       this.submitting = true
       try {
-        const payload = Object.assign({}, this.form, {
-          title: this.form.title || this.categoryName,
-          salary: this.salaryUnit === 4 ? 0 : Number(this.form.salary),
-          salaryUnit: this.salaryUnit,
-          validDays: [7, 15, 30][this.validIndex],
-          requestTop: !!this.form.requestTop
-        })
-        if (this.editingId) await api.updateJob(this.editingId, payload)
+        const images = []
+        for (const image of this.images) {
+          if (!this.uploaded[image]) this.uploaded[image] = await api.uploadFile(image, 'job')
+          images.push(this.uploaded[image])
+        }
+        const payload = { ...this.form, intro: this.form.intro.trim(), contactPhone: this.phone, contentFormat: 'post', images }
+        if (this.editingId) await api.updateJob(this.editingId, { ...payload, expectedVersion: this.editingVersion })
         else {
           await api.publishJob(payload)
-          this.form = {
-            ...this.$options.data.call(this).form,
-            contactName: payload.contactName,
-            contactPhone: payload.contactPhone
-          }
-          this.unitIndex = indexFor('salaryUnits', 1)
-          this.validIndex = 0
-          this.region = []
+          this.form.title = ''; this.form.intro = ''; this.clearLocation(); this.images = []; this.uploaded = {}
         }
-        uni.showToast({
-          title: this.editingId ? '已保存，重新审核' : '已提交审核',
-          icon: 'success'
-        })
-        setTimeout(() => uni.navigateTo({ url: '/pages/employer/jobManage' }), 600)
-      } catch (e) {
-        // 请求层已提示
-      } finally {
-        this.submitting = false
-      }
+        await new Promise(resolve => uni.showModal({ title: this.editingId ? '修改已提交审核' : '已提交审核', content: '审核通过后会在首页展示。', showCancel: false, confirmText: this.managingOther ? '查看帖子' : '查看发布', complete: resolve }))
+        uni.navigateTo({ url: this.managingOther ? '/pages/jobDetail/jobDetail?id=' + encodeURIComponent(this.editingId) : '/pages/employer/jobManage' })
+      } catch (e) { this.submitError = e.message || '发布失败，请重试' }
+      finally { this.submitting = false }
     }
   }
 }
 </script>
-
-<style lang="scss" scoped>
-.publish {
-  min-height: 100vh;
-  background: var(--canvas);
-  padding-bottom: 160rpx;
-}
-.card {
-  background: #fff;
-  margin: 24rpx 32rpx;
-  border-radius: 24rpx;
-  padding: 28rpx;
-}
-.section-title {
-  font-size: 16px;
-  font-weight: 600;
-  margin-bottom: 16rpx;
-}
-.row {
-  display: flex;
-  align-items: center;
-  min-height: 52px;
-  gap: 16rpx;
-  padding: 20rpx 0;
-  border-bottom: 1rpx solid var(--canvas);
-}
-.row:last-child {
-  border-bottom: none;
-}
-.row.column {
-  flex-direction: column;
-  align-items: flex-start;
-}
-.label {
-  width: 150rpx;
-  color: var(--muted);
-  font-size: var(--font-body);
-  flex-shrink: 0;
-}
-.label.required::after {
-  content: ' *';
-  color: #e54d42;
-}
-.input {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--font-body);
-  height: 44px;
-}
-.unit-picker {
-  font-size: var(--font-small);
-  color: var(--primary);
-  margin-left: 8rpx;
-}
-.picker {
-  font-size: var(--font-body);
-  color: var(--text);
-}
-.picker.placeholder {
-  color: #bbb;
-}
-.textarea {
-  width: 100%;
-  height: 140rpx;
-  font-size: var(--font-body);
-  margin-top: 12rpx;
-  background: #f7f8fa;
-  border-radius: 12rpx;
-  padding: 20rpx;
-  box-sizing: border-box;
-}
-.tip-box {
-  margin: 20rpx 24rpx;
-  font-size: var(--font-caption);
-  color: var(--muted);
-  line-height: 1.6;
-}
-.submit-bar {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: #fff;
-  padding: 20rpx 24rpx calc(20rpx + env(safe-area-inset-bottom));
-  box-shadow: 0 -2rpx 12rpx rgba(0, 0, 0, 0.05);
-}
-.submit {
-  background: var(--primary);
-  color: #fff;
-  border-radius: 44rpx;
-  min-height: 48px;
-  line-height: 48px;
-  font-size: var(--font-control);
-}
-.publish-tab {
-  padding-bottom: calc(var(--tabbar-height) + 16px + env(safe-area-inset-bottom));
-}
-.publish-tab .submit-bar {
-  position: static;
-  margin: 24rpx 32rpx;
-  padding: 0;
-  background: transparent;
-  box-shadow: none;
-}
+<style scoped>
+.publish { min-height: 100vh; background: #fff; padding-bottom: calc(156px + env(safe-area-inset-bottom)); }
+.publish-tab { padding-bottom: calc(156px + var(--tabbar-height) + env(safe-area-inset-bottom)); }
+.composer { padding: 24px 20px; }
+.title-input { width: 100%; min-height: 52px; padding-bottom: 12px; margin-bottom: 18px; border-bottom: 1px solid var(--line); font-size: var(--font-heading); font-weight: 600; color: var(--ink); }
+.post-input { width: 100%; min-height: 200px; font-size: var(--font-control); line-height: 1.7; color: var(--ink); }
+.word-count { display: block; text-align: right; color: var(--muted); font-size: var(--font-caption); margin: 8px 0 20px; }
+.images { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.image-item { position: relative; min-width: 0; }
+.image-preview, .image-add { margin: 0; padding: 0; width: 100%; height: 104px; border-radius: 8px; background: var(--canvas); overflow: hidden; }
+.image-preview image { width: 100%; height: 100%; }
+.image-add { border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; }
+.image-remove { position: absolute; top: 0; right: 0; margin: 0; width: 40px; height: 40px; padding: 0; display: flex; align-items: center; justify-content: center; background: rgba(24,33,49,.7); border-radius: 0 8px 0 12px; }
+.post-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+.location-picker { max-width: 100%; }
+.tool { display: flex; align-items: center; gap: 6px; max-width: 100%; min-height: 44px; padding: 8px 12px; margin: 0; border: 1px solid var(--line); border-radius: 24px; background: #fff; font-size: var(--font-body); line-height: 1.4; }
+.tool text { overflow-wrap: anywhere; }
+.contact-tool { flex-wrap: wrap; }
+.required { color: var(--danger); margin-left: 3px; }
+.clear-location { padding: 8px; }
+button::after { border: 0; }
+.submit-error { display: block; margin-top: 16px; font-size: var(--font-body); color: var(--danger); }
+.submit-bar { position: fixed; z-index: 10; left: 0; right: 0; bottom: 0; padding: 0 20px calc(14px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid var(--line); }
+.publish-tab .submit-bar { bottom: calc(var(--tabbar-height) + env(safe-area-inset-bottom)); padding-bottom: 12px; }
+.contact-form { padding: 8px 24px 24px; }
+.contact-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 58px; border-bottom: 1px solid var(--line); font-size: var(--font-body); }
+.contact-row > text { flex-shrink: 0; width: 72px; color: var(--muted); }
+.contact-row input { flex: 1; min-width: 0; height: 48px; }
+.contact-form > button { margin-top: 20px; }
+@media (min-width: 600px) { .submit-bar { max-width: 560px; margin: 0 auto; } }
 </style>

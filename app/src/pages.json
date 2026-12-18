@@ -3,8 +3,9 @@
     {
       "path": "pages/index/index",
       "style": {
-        "navigationBarTitleText": "管焊圈",
-        "enablePullDownRefresh": true,
+        "navigationBarTitleText": "核电海工",
+        "enablePullDownRefresh": false,
+        "disableScroll": true,
         "navigationStyle": "custom"
       }
     },
@@ -53,14 +54,7 @@
     {
       "path": "pages/employer/jobManage",
       "style": {
-        "navigationBarTitleText": "岗位管理",
-        "navigationStyle": "custom"
-      }
-    },
-    {
-      "path": "pages/training/training",
-      "style": {
-        "navigationBarTitleText": "在线培训",
+        "navigationBarTitleText": "我的发布",
         "navigationStyle": "custom"
       }
     },
@@ -93,13 +87,6 @@
       }
     },
     {
-      "path": "pages/mine/insurance",
-      "style": {
-        "navigationBarTitleText": "保险",
-        "navigationStyle": "custom"
-      }
-    },
-    {
       "path": "pages/mine/feedback",
       "style": {
         "navigationBarTitleText": "意见反馈",
@@ -128,17 +115,10 @@
       }
     },
     {
-      "path": "pages/blacklist/query",
-      "style": {
-        "navigationStyle": "custom",
-        "navigationBarTitleText": "黑老板查询"
-      }
-    },
-    {
       "path": "pages/report/report",
       "style": {
         "navigationStyle": "custom",
-        "navigationBarTitleText": "举报信息"
+        "navigationBarTitleText": "举报帖子"
       }
     },
     {
@@ -153,13 +133,6 @@
       "style": {
         "navigationStyle": "custom",
         "navigationBarTitleText": "设置"
-      }
-    },
-    {
-      "path": "pages/mine/certification",
-      "style": {
-        "navigationStyle": "custom",
-        "navigationBarTitleText": "实名认证"
       }
     },
     {
@@ -199,27 +172,16 @@
     },
     {
       "path": "pages/mine/profile",
-      "style": { "navigationStyle": "custom", "navigationBarTitleText": "个人资料" }
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "个人资料"
+      }
     },
     {
       "path": "pages/wallet/index",
       "style": {
         "navigationStyle": "custom",
-        "navigationBarTitleText": "积分与余额"
-      }
-    },
-    {
-      "path": "pages/service/index",
-      "style": {
-        "navigationStyle": "custom",
-        "navigationBarTitleText": "客服中心"
-      }
-    },
-    {
-      "path": "pages/blacklist/appeal",
-      "style": {
-        "navigationStyle": "custom",
-        "navigationBarTitleText": "申诉"
+        "navigationBarTitleText": "我的积分"
       }
     },
     {
@@ -236,10 +198,12 @@
     }
   ],
   "globalStyle": {
-    "rpxCalcMaxDeviceWidth": 480,
-    "rpxCalcBaseDeviceWidth": 390,
+    "h5": {
+      "rpxCalcMaxDeviceWidth": 480,
+      "rpxCalcBaseDeviceWidth": 390
+    },
     "navigationBarTextStyle": "black",
-    "navigationBarTitleText": "管焊圈",
+    "navigationBarTitleText": "核电海工",
     "navigationBarBackgroundColor": "#FFFFFF",
     "backgroundColor": "#F7F8FA",
     "navigationStyle": "custom"

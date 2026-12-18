@@ -1,5 +1,5 @@
 'use strict'
-const { debit, integerSetting } = require('./repository.cjs')
+const { debit, refundPoints, integerSetting } = require('./repository.cjs')
 
 // Public wallet port: recruitment may charge points within its transaction,
 // but cannot directly update an account or write a ledger row.
@@ -12,7 +12,8 @@ function createLedger() {
         days: action === 'top' ? await integerSetting(client, 'topDays', 7, 1, 365) : 0
       }
     },
-    /** @param {import('pg').PoolClient} client @param {{openid: string, units: number, businessType: string, businessId: string, remark: string}} charge */
+    refundPoints,
+    /** @param {import('pg').PoolClient} client @param {{openid: string, units: number, businessType: string, businessId: string, remark: string, details?: object}} charge */
     debitPoints(client, charge) {
       return debit(client, { ...charge, asset: 'points' })
     }

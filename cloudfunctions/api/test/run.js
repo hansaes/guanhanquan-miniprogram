@@ -1,3 +1,4 @@
+const recruitmentFields = require('./job-fixture')
 /**
  * 业务逻辑验收脚本（内存数据库）：
  *   node test/run.js
@@ -28,6 +29,10 @@ function check(name, cond, extra) {
 
 async function call(openid, method, path, data, token) {
   mock.setOpenid(openid || '')
+  if (/^\/admin\/jobs\/[^/]+\/review$/.test(path) && data) {
+    const job = await L.db().collection('jobs').doc(path.split('/')[3]).get()
+    data = { ...data, expectedVersion: job.data.version || 1 }
+  }
   return handle({
     cloud: mock.fakeSdk,
     openid: openid || '',
@@ -47,18 +52,18 @@ async function main() {
   check('新用户首次登录自动建号', r.success && r.data.user.id)
 
   console.log('\n[2] 发布招工信息')
-  r = await call('emp1', 'POST', '/jobs/create', {
+  r = await call('emp1', 'POST', '/jobs/create', { ...recruitmentFields, intro: '项目施工招工，负责管道安装与现场作业。',
     title: '管工', categoryId: 'guandao', salary: 550, workArea: '新疆乌鲁木齐',
-    duration: '工期到年底', certificateReq: '双证', accommodation: '管吃住',
+    certificateReq: '双证', accommodation: 1,
     contactName: '张老板', contactPhone: '13900001111', techReq: '能包口'
   })
   check('发布成功并进入待审核', r.success && r.data.status === 0, r)
   const jobId = r.data.id
 
   const empUserAfterCreate = (await L.db().collection('users').where({ _openid: 'emp1' }).limit(1).get()).data[0]
-  check('发布岗位后身份变为招工方', empUserAfterCreate.userType === 'employer', empUserAfterCreate.userType)
+  check('默认账号可以发布岗位', empUserAfterCreate.userType === 'worker', empUserAfterCreate.userType)
 
-  r = await call('emp1', 'POST', '/jobs/create', { title: '焊工' })
+  r = await call('emp1', 'POST', '/jobs/create', { intro: '项目施工招工，负责管道安装与现场作业。', title: '焊工' })
   check('缺必填项被拒绝', !r.success && /缺少必填项/.test(r.message), r)
 
   console.log('\n[3] 审核前不可见')
@@ -100,9 +105,12 @@ async function main() {
 
   console.log('\n[7] 签到与解锁')
   r = await call('w1', 'POST', '/wallet/sign-in')
-  check('签到得 2 积分', r.success && r.data.points === 2, r.data)
+  check('签到得 10 积分', r.success && r.data.points === 10, r.data)
+  check('签到返回累计天数', r.data.signInDays === 1, r.data)
   r = await call('w1', 'POST', '/wallet/sign-in')
   check('同一天重复签到被拦', !r.success && r.code === 409, r)
+  r = await call('w1', 'GET', '/wallet/info')
+  check('重复签到不增加累计天数', r.success && r.data.signedToday && r.data.signInDays === 1, r.data)
 
   await L.db().collection('users').where({ _openid: 'w1' }).update({ data: { points: 50 } })
   r = await call('w1', 'POST', '/jobs/contact/' + jobId)
@@ -135,37 +143,9 @@ async function main() {
   const notif = await L.db().collection('notifications').where({ openid: 'w1' }).get()
   check('工人收到录用通知', notif.data.length === 1, notif.data.length)
 
-  console.log('\n[9] 黑老板库')
-  r = await call('w1', 'POST', '/blacklist/submit', {
-    bossPhone: '13900001111', bossName: '张', reasonType: 1,
-    reasonDetail: '干完活三个月不给工资，电话不接', evidence: ['cloud://evidence1.jpg']
-  })
-  check('提交标记进入待审核', r.success && r.data.status === 0, r)
-  const blId = r.data.id
-
-  r = await call('w1', 'POST', '/blacklist/submit', {
-    bossPhone: '13900001111', reasonType: 1, reasonDetail: '同一件事我又提交了一次，内容和上一条完全一样'
-  })
-  check('同一人重复提交被拦', !r.success && r.code === 409, r)
-
-  r = await call('w2', 'GET', '/blacklist/query', { phone: '13900001111' })
-  check('未审核前查询为空', r.success && r.data.count === 0, r.data && r.data.count)
-
-  r = await call('', 'POST', '/admin/blacklist/' + blId + '/review', { pass: true }, adminToken)
-  check('管理员确认标记', r.success && r.data.status === 1, r)
-  r = await call('', 'GET', '/admin/blacklist', {}, adminToken)
-  const blRow = (r.data.records || []).find((x) => x.id === blId)
-  check('后台保留证据图', !!blRow && (blRow.evidence || []).length === 1, blRow && blRow.evidence)
-  check('后台证据图可预览', !!(blRow && (blRow.evidenceUrls || [])[0]), blRow && blRow.evidenceUrls)
-
-  r = await call('w2', 'GET', '/blacklist/query', { phone: '13900001111' })
-  check('已确认标记可查到次数', r.success && r.data.count === 1, r.data && r.data.count)
-  check('返回原因分类', r.data.reasons[0] && r.data.reasons[0].name === '欠薪/拖薪', r.data && r.data.reasons)
-  check('不返回举报人信息', JSON.stringify(r.data).indexOf('w1') < 0)
-
   console.log('\n[10] 置顶与收藏')
   await L.db().collection('users').where({ _openid: 'emp1' }).update({ data: { points: 100 } })
-  r = await call('emp1', 'POST', '/jobs/top/' + jobId)
+  r = await call('emp1', 'POST', '/jobs/top/' + jobId, {idempotencyKey:'cloud-top-test-0001',days:1,dailyCost:30})
   check('置顶扣 30 积分', r.success && r.data.cost === 30, r)
   const empUser = (await L.db().collection('users').where({ _openid: 'emp1' }).limit(1).get()).data[0]
   check('置顶后余额 70', empUser.points === 70, empUser.points)
@@ -178,7 +158,7 @@ async function main() {
   check('再次点击取消收藏', r.success && r.data.favorited === false, r)
 
 console.log('\n[11] 薪资单位、有效期与状态')
-  r = await call('emp1', 'POST', '/jobs/create', {
+  r = await call('emp1', 'POST', '/jobs/create', { ...recruitmentFields, intro: '项目施工招工，负责管道安装与现场作业。',
     title: '小时工', categoryId: 'hanjie', salary: 30, salaryUnit: 2, validDays: 15,
     workArea: '沈阳', contactName: '张', contactPhone: '13900001111'
   })
@@ -226,18 +206,20 @@ console.log('\n[11] 薪资单位、有效期与状态')
   check('待审核编辑不展示', r.success && r.data.total === 0, r.data && r.data.total)
   await call('', 'POST', '/admin/jobs/' + jobId + '/review', { pass: true }, adminToken)
 
-  r = await call('emp1', 'POST', '/jobs/create', {
+  r = await call('emp1', 'POST', '/jobs/create', { ...recruitmentFields, intro: '项目施工招工，负责管道安装与现场作业。',
     title: '待删岗位', categoryId: 'guandao', salary: 500, workArea: '沈阳',
     contactName: '张', contactPhone: '13900001111'
   })
   const delJob = r.data.id
   await call('', 'POST', '/admin/jobs/' + delJob + '/review', { pass: true }, adminToken)
   r = await call('emp1', 'DELETE', '/jobs/delete/' + delJob)
-  check('删除岗位写入已删除状态', r.success && r.data.status === 5, r)
+  check('删除申请立即隐藏等待审核', r.success && r.data.status === 7, r)
+  r = await call('', 'POST', '/admin/jobs/' + delJob + '/review', { pass: true }, adminToken)
+  check('批准删除后帖子不存在', r.success && !(await L.db().collection('jobs').doc(delJob).get().catch(() => null)), r)
   r = await call('emp1', 'GET', '/employers/jobs/list')
   check('已删除岗位不出现在我的招聘', r.success && !(r.data.records || []).some((j) => j.id === delJob), r.data && r.data.total)
 
-  r = await call('emp1', 'POST', '/jobs/create', {
+  r = await call('emp1', 'POST', '/jobs/create', { ...recruitmentFields, intro: '项目施工招工，负责管道安装与现场作业。',
     title: '过期置顶测试', categoryId: 'guandao', salary: 500, workArea: '沈阳',
     contactName: '张', contactPhone: '13900001111'
   })
@@ -245,7 +227,7 @@ console.log('\n[11] 薪资单位、有效期与状态')
   await call('', 'POST', '/admin/jobs/' + expJob + '/review', { pass: true }, adminToken)
   await L.db().collection('jobs').doc(expJob).update({ data: { expireAt: Date.now() - 1000 } })
   await L.db().collection('users').where({ _openid: 'emp1' }).update({ data: { points: 200 } })
-  r = await call('emp1', 'POST', '/jobs/top/' + expJob)
+  r = await call('emp1', 'POST', '/jobs/top/' + expJob, {idempotencyKey:'cloud-top-test-0002',days:1,dailyCost:30})
   check('过期岗位不可置顶', !r.success, r)
   r = await call('emp1', 'POST', '/jobs/refresh/' + expJob)
   check('过期岗位不可刷新', !r.success, r)
@@ -269,7 +251,7 @@ console.log('\n[11] 薪资单位、有效期与状态')
   r = await call('emp1', 'POST', '/jobs/applicants/accept/' + jobId + '/' + app3)
   check('重复录用返回 409', !r.success && r.code === 409, r)
 
-  r = await call('emp1', 'POST', '/jobs/create', {
+  r = await call('emp1', 'POST', '/jobs/create', { ...recruitmentFields, intro: '项目施工招工，负责管道安装与现场作业。',
     title: '第二岗位', categoryId: 'hanjie', salary: 500, workArea: '沈阳',
     contactName: '张', contactPhone: '13900001111'
   })
@@ -278,23 +260,9 @@ console.log('\n[11] 薪资单位、有效期与状态')
   r = await call('emp1', 'POST', '/jobs/applicants/accept/' + jobB + '/' + app3)
   check('跨岗位录用被拒绝', !r.success && r.code === 403, r)
 
-  console.log('\n[13] 实名与企业认证审核')
-  const rnUser = 'rn_' + Date.now()
-  r = await call(rnUser, 'GET', '/users/profile')
-  check('新用户实名状态为未提交', r.success && r.data.realNameStatus === -1, r.data && r.data.realNameStatus)
-  r = await call(rnUser, 'POST', '/users/real-name', { realName: '王五', idCard: '210101199001011234' })
-  check('提交实名进入待审核', r.success && r.data.status === 0, r)
-  r = await call(rnUser, 'GET', '/users/profile')
-  check('实名待审核状态回显', r.success && r.data.realNameStatus === 0 && r.data.realNameVerified === false, r.data)
-  r = await call('', 'GET', '/admin/verifications', { type: 'real', status: 0 }, adminToken)
-  const rnRow = (r.data.records || []).find((x) => x.openid === rnUser)
-  check('后台实名待审列表可见', !!rnRow, r.data && r.data.total)
-  r = await call('', 'POST', '/admin/verifications/' + rnRow.id + '/review', { type: 'real', pass: true }, adminToken)
-  check('实名审核通过', r.success && r.data.status === 1, r)
-  r = await call(rnUser, 'GET', '/users/profile')
-  check('审核后实名已认证', r.success && r.data.realNameVerified === true && r.data.realNameStatus === 1, r.data)
-
+  console.log('\n[13] 企业认证审核')
   const entUser = 'ent_' + Date.now()
+  await call(entUser, 'PUT', '/users/profile', { userType: 'employer' })
   r = await call(entUser, 'PUT', '/employers/profile', {
     companyName: '测试安装公司', creditCode: '91210100MA0X000000',
     license: 'cloud://license.jpg', address: '沈阳', contactName: '李'
@@ -308,7 +276,7 @@ console.log('\n[11] 薪资单位、有效期与状态')
   check('企业审核通过', r.success && r.data.status === 1, r)
   r = await call(entUser, 'GET', '/employers/profile')
   check('企业认证状态已通过', r.success && r.data.verified === true && r.data.enterpriseStatus === 1, r.data)
-  r = await call(entUser, 'POST', '/jobs/create', {
+  r = await call(entUser, 'POST', '/jobs/create', { ...recruitmentFields, intro: '项目施工招工，负责管道安装与现场作业。',
     title: '认证雇主岗位', categoryId: 'guandao', salary: 500, workArea: '沈阳',
     contactName: '李', contactPhone: '13900003333'
   })
@@ -344,7 +312,10 @@ console.log('\n[11] 薪资单位、有效期与状态')
   r = await call('emp_demo', 'GET', '/categories/workers/list/guandao')
   check('分类工人不匹配其他工种', r.success && !(r.data.records || []).some((x) => x.name === '测试焊工'), r.data && r.data.total)
   r = await call(entUser, 'GET', '/workers/detail/' + resumeId)
-  check('雇主查看简历得到完整手机号', r.success && r.data.contactPhone === '13800000000', r.data && r.data.contactPhone)
+  check('老板解锁前简历手机号脱敏', r.success && !r.data.contactUnlocked && /\*/.test(r.data.contactPhone), r.data)
+  await L.db().collection('users').where({ _openid: entUser }).update({ data: { points: 100 } })
+  r = await call(entUser, 'POST', '/workers/contact/' + resumeId)
+  check('老板使用积分解锁简历联系方式', r.success && r.data.contactPhone === '13800000000', r.data)
   r = await call('w_demo2', 'GET', '/workers/detail/' + resumeId)
   check('其他工人查看简历手机号脱敏', r.success && /\*/.test(r.data.contactPhone), r.data && r.data.contactPhone)
   r = await call(rwUser, 'DELETE', '/workers/profile')
@@ -366,14 +337,8 @@ console.log('\n[11] 薪资单位、有效期与状态')
   r = await call('', 'GET', '/admin/overview', {}, adminToken)
   check('概览包含月活与月度统计', r.success && typeof r.data.mau === 'number' && r.data.monthJobs !== undefined && r.data.resumePending !== undefined, Object.keys(r.data))
   check('工种分布使用中文名', r.success && (r.data.byCategory || []).every((x) => /^[一-龥]/.test(x.name)), r.data.byCategory)
-  const insAdd = await L.db().collection('insurances').add({
-    data: { name: '测试意外险', price: 30, coverage: '10 万', intro: '测试', enabled: true }
-  })
-  await L.db().collection('users').where({ _openid: 'w1' }).update({ data: { balance: 100 } })
-  r = await call('w1', 'POST', '/insurances/purchase/' + insAdd._id, {})
-  check('余额购买保险成功', r.success, r)
   r = await call('', 'GET', '/admin/finance', {}, adminToken)
-  check('财务拆分积分与余额', r.success && r.data.pointsConsumed > 0 && r.data.balanceConsumed > 0 && Array.isArray(r.data.byBusiness), r.data)
+  check('财务拆分积分与余额', r.success && r.data.pointsConsumed > 0 && r.data.balanceConsumed >= 0 && Array.isArray(r.data.byBusiness), r.data)
   r = await call('', 'GET', '/admin/users', {}, adminToken)
   const anyUser = (r.data.records || [])[0]
   r = await call('', 'GET', '/admin/users/' + anyUser.id, {}, adminToken)
@@ -382,9 +347,11 @@ console.log('\n[11] 薪资单位、有效期与状态')
   console.log('\n[16] 充值回调幂等')
   const beforeBalance = (await L.db().collection('users').where({ _openid: 'w1' }).limit(1).get()).data[0].balance
   r = await call('w1', 'POST', '/wallet/recharge', { amount: 10 })
-  check('充值下单返回支付参数', r.success && r.data.payment && r.data.outTradeNo, r.data)
+  check('余额充值接口已停用', !r.success && r.code === 410, r)
+  const legacyOrder = 'legacy-pending-order'
+  await L.db().collection('orders').add({ data: { outTradeNo: legacyOrder, openid: 'w1', amount: 10, fen: 1000, status: 'pending', type: 'recharge', createdAt: Date.now() } })
   const notify = require('../../pay-notify/index.js')
-  const payArg = { outTradeNo: r.data.outTradeNo, returnCode: 'SUCCESS', resultCode: 'SUCCESS', totalFee: 1000 }
+  const payArg = { outTradeNo: legacyOrder, returnCode: 'SUCCESS', resultCode: 'SUCCESS', totalFee: 1000 }
   const n1 = await notify.main(payArg)
   const bal1 = (await L.db().collection('users').where({ _openid: 'w1' }).limit(1).get()).data[0].balance
   const n2 = await notify.main(payArg)
@@ -392,26 +359,19 @@ console.log('\n[11] 薪资单位、有效期与状态')
   check('首次回调入账', n1.errcode === 0 && bal1 === beforeBalance + 10, { n1, bal1, beforeBalance })
   check('重复回调不重复入账', n2.errmsg === 'already paid' && bal2 === bal1, { n2, bal2 })
   console.log('\n[17] 关键词薪资与简历任务')
-  await L.setConfig('blacklistQueryCost', 5)
-  await L.db().collection('users').where({ _openid: 'w2' }).update({ data: { points: 5 } })
-  r = await call('w2', 'GET', '/blacklist/query', { phone: '13900001111' })
-  check('黑老板查询按配置扣积分', r.success && r.data.cost === 5, r.data)
-  const w2Points = (await L.db().collection('users').where({ _openid: 'w2' }).limit(1).get()).data[0].points
-  check('黑老板查询扣 5 分', w2Points === 0, w2Points)
-  await L.setConfig('blacklistQueryCost', 0)
 
   await L.db().collection('users').where({ _openid: 'emp1' }).update({ data: { points: 100 } })
-  r = await call('emp1', 'POST', '/jobs/create', {
+  r = await call('emp1', 'POST', '/jobs/create', { ...recruitmentFields, intro: '项目施工招工，负责管道安装与现场作业。',
     title: '置顶请求岗位', categoryId: 'guandao', salary: 600, workArea: '沈阳',
     contactName: '张', contactPhone: '13900001111', requestTop: true
   })
   const reqTopId = r.data.id
   r = await call('', 'POST', '/admin/jobs/' + reqTopId + '/review', { pass: true }, adminToken)
-  check('审核通过自动置顶', r.success && r.data.topApplied === true, r)
+  check('审核通过后由用户确认天数再置顶', r.success && r.data.topApplied === false, r)
   const topJob = (await L.db().collection('jobs').doc(reqTopId).get()).data
-  check('自动置顶写入生效', topJob.isTop === true && topJob.topExpireAt > Date.now(), topJob)
+  check('未确认不会自动置顶', topJob.isTop === false, topJob)
   const empPoints = (await L.db().collection('users').where({ _openid: 'emp1' }).limit(1).get()).data[0].points
-  check('自动置顶扣 30 分', empPoints === 70, empPoints)
+  check('未确认不会自动扣费', empPoints === 100, empPoints)
   r = await call('w1', 'GET', '/jobs/list', { keyword: '500以上' })
   check('关键词 500 以上按薪资过滤', r.success && (r.data.records || []).every((j) => Number(j.salary) >= 500), (r.data.records || []).map((j) => j.salary))
   r = await call('w1', 'GET', '/jobs/list', { keyword: '200-300' })

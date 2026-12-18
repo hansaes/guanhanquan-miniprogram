@@ -21,11 +21,12 @@ export function paidCommand(path, data = {}) {
   }
   const slot = 'ghq.pendingCommand.' + encodeURIComponent(user.id) + '.' + encodeURIComponent(path)
   if (inFlight.has(slot)) return inFlight.get(slot)
-  let key
+  let key, commandData
   try {
     const saved = uni.getStorageSync(slot)
     key = saved?.key || newKey()
-    uni.setStorageSync(slot, { key })
+    commandData = saved?.data || data
+    uni.setStorageSync(slot, { key, data: commandData })
   } catch (cause) {
     uni.showToast({ title: '无法保存操作进度，请检查设备存储后重试', icon: 'none' })
     return Promise.reject(cause)
@@ -33,7 +34,7 @@ export function paidCommand(path, data = {}) {
   const clear = () => { try { uni.removeStorageSync(slot) } catch (_) {} }
   /** @type {import('../../../contracts/architecture-v1').PaidCommandInput} */
   const command = { idempotencyKey: key }
-  const request = callApi(path, 'POST', { ...data, ...command }).then(result => {
+  const request = callApi(path, 'POST', { ...commandData, ...command }).then(result => {
     clear()
     return result
   }).catch(error => {

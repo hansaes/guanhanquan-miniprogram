@@ -13,6 +13,7 @@ async function main() {
   const db = createDatabase(pool)
   const app = await build({ config, pool, db, closePool: true, logger: { redact: ['req.headers.authorization', 'req.url'] } })
   await seedReferenceData(db)
+  await require('./debug-session.cjs').seedDebugData(db, config)
   const shutdown = async () => { await app.close() }
   process.once('SIGINT', shutdown)
   process.once('SIGTERM', shutdown)

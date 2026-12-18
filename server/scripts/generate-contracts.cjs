@@ -5,7 +5,7 @@ const { resolve } = require('node:path')
 const schemas = require('../../contracts/architecture-v1.json')
 
 async function main() {
-  const names = { reviewJob: 'ReviewJobInput', paidCommand: 'PaidCommandInput', applyJob: 'ApplyJobInput' }
+  const names = { reviewJob: 'ReviewJobInput', paidCommand: 'PaidCommandInput', topJob: 'TopJobInput', cancelTop: 'CancelTopInput', applyJob: 'ApplyJobInput' }
   const types = await Promise.all(Object.entries(names).map(([key, name]) => compile(schemas[key], name, { bannerComment: '' })))
   await writeFile(resolve(__dirname, '../../contracts/commands.generated.d.ts'),
     '// Generated from architecture-v1.json by npm run contracts. Do not edit by hand.\n\n' + types.join('\n'))

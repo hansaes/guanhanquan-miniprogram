@@ -28,9 +28,11 @@ export default {
   updateJob: (jobId, data) => put(`/jobs/update/${jobId}`, data),
   deleteJob: (jobId) => del(`/jobs/delete/${jobId}`),
   setJobStatus: (jobId, status) => post(`/jobs/status/${jobId}`, { status }),
-  topJob: (jobId) => paidCommand(`/jobs/top/${encodeURIComponent(jobId)}`),
+  topJob: (jobId, data) => paidCommand(`/jobs/top/${encodeURIComponent(jobId)}`, data),
+  cancelTop: (jobId, orderId) => paidCommand(`/jobs/top-cancel/${encodeURIComponent(jobId)}`, { orderId }),
   refreshJob: (jobId) => paidCommand(`/jobs/refresh/${encodeURIComponent(jobId)}`),
   getApplicantsForJob: (jobId) => get(`/jobs/applicants/list/${jobId}`),
+  unlockApplicantContact: (jobId, applicantId) => post(`/jobs/applicants/contact/${jobId}/${applicantId}`),
   acceptJobApplicant: (jobId, applicantId) =>
     post(`/jobs/applicants/accept/${jobId}/${applicantId}`),
   rejectJobApplicant: (jobId, applicantId) =>
@@ -49,6 +51,7 @@ export default {
   // 职位
   getJobList: (params) => get('/jobs/list', params),
   getJobDetail: (jobId) => get(`/jobs/detail/${jobId}`),
+  unlockWorkerContact: (id) => post(`/workers/contact/${id}`, {}),
   getRecommendedJobs: (params) => get('/jobs/recommended/list', params),
   getNearbyJobs: (params) => get('/jobs/nearby/list', params),
   getLatestJobs: (params) => get('/jobs/latest/list', params),
@@ -106,7 +109,8 @@ export default {
   // 积分 / 余额 / 联系方式解锁
   getWallet: () => get('/wallet/info'),
   getWalletRecords: (params) => get('/wallet/records', params),
-  unlockContact: (jobId) => post(`/jobs/contact/${jobId}`),
+  unlockContact: (jobId, expectedCost) => post(`/jobs/contact/${jobId}`, expectedCost === undefined ? {} : { expectedCost }),
+  setJobContactAccess: (jobId, contactFree) => post(`/jobs/contact-access/${jobId}`, { contactFree }),
   recharge: (data) => post('/wallet/recharge', data),
   signIn: () => post('/wallet/sign-in'),
 

@@ -151,12 +151,34 @@ exports.detail = async (ctx) => {
   if (!isOwner && !visible(r)) return L.fail('简历不存在或未通过审核', 404)
 
   let fullPhone = isOwner
-  if (!isOwner && ctx.user && ctx.user.userType === 'employer') {
+  let contactAvailable = isOwner
+  if (!isOwner && ctx.user) {
     const ownerRes = await L.db().collection('users').where({ _openid: r._openid }).limit(1).get()
     const owner = ownerRes.data[0]
-    fullPhone = !owner || owner.showPhone !== false
+    contactAvailable = !!owner && owner.status !== 1 && owner.showPhone !== false
+    const unlocked = await L.db().collection('resumeUnlocks').where({ openid: ctx.openid, resumeId: r._id }).limit(1).get()
+    fullPhone = contactAvailable && unlocked.data.length > 0
   }
-  return L.ok(shape(r, fullPhone))
+  return L.ok({ ...shape(r, fullPhone), contactUnlocked: fullPhone, contactAvailable,
+    unlockCost: fullPhone ? 0 : Math.max(1, Number(await L.getConfig('contactCost', 5)) || 5) })
+}
+
+exports.unlockContact = async (ctx) => {
+  const result = await exports.detail(ctx)
+  if (!result.success) return result
+  const detail = result.data
+  if (!detail.contactAvailable) return L.fail('该用户暂未开放联系方式', 403)
+  const res = await L.db().collection('resumes').doc(ctx.params.id).get()
+  const resume = res.data
+  if (!resumePhone(resume)) return L.fail('该简历未填写联系方式', 400)
+  if (!detail.contactUnlocked) {
+    const cost = detail.unlockCost
+    const charged = await L.db().collection('users').where({ _id: ctx.user._id, points: L.cmd().gte(cost) }).update({ data: { points: L.cmd().inc(-cost) } })
+    if (charged.stats.updated !== 1) return L.fail('积分不足，请先签到获取积分', 402)
+    await L.db().collection('resumeUnlocks').add({ data: { openid: ctx.openid, resumeId: resume._id, createdAt: Date.now() } })
+    await L.db().collection('wallet').add({ data: { openid: ctx.openid, type: 2, amount: -cost, businessType: '查看简历联系方式', businessId: resume._id, remark: resume.name, relatedSnapshot: require('../finance-context').snapshot('resume', resume), createdAt: Date.now() } })
+  }
+  return L.ok({ contactPhone: resumePhone(resume), wechat: resume.wechat || '', contactUnlocked: true, unlockCost: 0 })
 }
 
 exports.resumePhone = resumePhone

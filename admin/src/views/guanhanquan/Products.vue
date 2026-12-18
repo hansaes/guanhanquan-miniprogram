@@ -24,21 +24,21 @@
     </el-table>
     <el-pagination :current-page="page" :page-size="pageSize" :total="total" layout="total, prev, pager, next" class="pagination" @current-change="load" />
 
-    <el-dialog v-model="visible" :title="isTraining ? '课程信息' : '保险信息'" width="min(600px, 94vw)" :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="!saving">
+    <el-dialog v-model="visible" class="ghq-editor-dialog" :title="isTraining ? '课程信息' : '保险信息'" width="min(600px, 94vw)" :close-on-click-modal="!saving && !uploading" :close-on-press-escape="!saving && !uploading" :show-close="!saving && !uploading" destroy-on-close>
       <el-alert v-if="saveError" :title="saveError" type="error" :closable="false" />
       <el-form label-width="100px" :disabled="saving" @submit.prevent="save">
         <el-form-item label="名称" required><el-input v-if="isTraining" v-model="form.title" maxlength="100" /><el-input v-else v-model="form.name" maxlength="100" /></el-form-item>
         <template v-if="isTraining">
           <el-form-item label="讲师"><el-input v-model="form.teacher" maxlength="80" /></el-form-item>
           <el-form-item label="课程分类"><el-input v-model="form.type" maxlength="40" /></el-form-item>
-          <el-form-item label="封面地址"><el-input v-model="form.cover" maxlength="1000" placeholder="HTTPS 或云存储地址" /></el-form-item>
+          <el-form-item label="课程封面"><ImageUpload v-model="form.cover" dir="trainings" :disabled="saving" @busy="uploading = $event" /></el-form-item>
         </template>
         <el-form-item v-else label="保障范围" required><el-input v-model="form.coverage" type="textarea" maxlength="500" :rows="2" /></el-form-item>
         <el-form-item label="价格（元）" required><el-input-number v-model="form.price" :min="0" :max="1000000" :precision="2" /></el-form-item>
         <el-form-item label="介绍"><el-input v-model="form.intro" type="textarea" :rows="4" maxlength="2000" show-word-limit /></el-form-item>
         <el-form-item label="上架"><el-switch v-model="form.enabled" /></el-form-item>
       </el-form>
-      <template #footer><el-button :disabled="saving" @click="visible = false">取消</el-button><el-button type="primary" :loading="saving" @click="save">保存</el-button></template>
+      <template #footer><el-button :disabled="saving || uploading" @click="visible = false">取消</el-button><el-button type="primary" :loading="saving" :disabled="uploading" @click="save">保存</el-button></template>
     </el-dialog>
 
     <el-drawer v-model="historyVisible" :title="`${historyTitle} · ${isTraining ? '报名记录' : '购买记录'}`" size="min(760px, 100vw)">
@@ -59,6 +59,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import api from '@/api/guanhanquan'
+import ImageUpload from '@/components/ImageUpload.vue'
 import { usePagedList } from '@/composables/usePagedList'
 
 const route = useRoute()
@@ -67,6 +68,7 @@ const isTraining = computed(() => kind === 'trainings')
 const query = reactive({ keyword: '', enabled: '' })
 const { rows, total, page, pageSize, loading, error, load } = usePagedList((paging) => api.products(kind, { ...query, ...paging }))
 const visible = ref(false), saving = ref(false), saveError = ref(''), editingId = ref(''), deactivating = ref(''), form = ref({})
+const uploading = ref(false)
 const historyVisible = ref(false), historyId = ref(''), historyTitle = ref('')
 const { rows: historyRows, total: historyTotal, page: historyPage, loading: historyLoading, error: historyError, load: loadHistory } = usePagedList((paging) => api.productHistory(kind, { ...paging, [isTraining.value ? 'trainingId' : 'insuranceId']: historyId.value }))
 const formatTime = (value) => value ? new Date(value).toLocaleString('zh-CN') : '—'
@@ -79,7 +81,7 @@ function open(row) {
   visible.value = true
 }
 async function save() {
-  if (saving.value) return
+  if (saving.value || uploading.value) return
   saving.value = true
   saveError.value = ''
   try {

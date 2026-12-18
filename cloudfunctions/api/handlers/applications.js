@@ -68,17 +68,21 @@ exports.mine = async (ctx) => {
   }
   const map = {}
   jobs.forEach((j) => { map[j._id] = j })
+  const unlocks = ids.length ? (await L.db().collection('unlocks').where({ openid: ctx.openid, jobId: L.cmd().in(ids) }).limit(100).get()).data : []
+  const unlockedIds = new Set(unlocks.map(u => u.jobId))
 
   const records = res.data.map((a) => {
     const job = map[a.jobId] || {}
     const accepted = a.status === 'accepted'
-    const employerPhone = accepted && job.contactPhoneEnc ? L.decryptText(job.contactPhoneEnc) : ''
+    const employerPhone = accepted && job.status === 1 && unlockedIds.has(a.jobId) && job.contactPhoneEnc ? L.decryptText(job.contactPhoneEnc) : ''
     return {
       id: a._id,
       jobId: a.jobId,
+      jobDeleted: !job._id,
       jobTitle: a.jobTitle || job.title || '岗位已删除',
       jobSalary: job.salary || 0,
       jobSalaryUnit: job.salaryUnit || 1,
+      jobContentFormat: job.contentFormat || 'structured',
       jobWorkArea: job.workArea || '',
       jobDuration: job.duration || '',
       employerName: job.employerName || '',
@@ -116,11 +120,20 @@ exports.byJob = async (ctx) => {
 
   const res = await L.db().collection('applications')
     .where({ jobId }).orderBy('createdAt', 'desc').limit(100).get()
+  const cost = Math.max(1, Number(await L.getConfig('contactCost', 5)) || 5)
+  const unlocks = await L.db().collection('applicationUnlocks').where({ openid: ctx.openid }).limit(1000).get()
+  const unlockedIds = new Set(unlocks.data.map(u => u.applicationId))
+  const workerIds = res.data.map(a => a.workerOpenid)
+  const users = workerIds.length ? (await L.db().collection('users').where({ _openid: L.cmd().in(workerIds) }).limit(100).get()).data : []
+  const available = new Set(users.filter(u => u.status !== 1 && u.showPhone !== false).map(u => u._openid))
   return L.ok({
     records: res.data.map((a) => ({
       id: a._id,
       workerName: a.workerName,
-      workerPhone: a.workerPhoneEnc ? L.decryptText(a.workerPhoneEnc) : (a.workerPhone || ''),
+      workerPhone: unlockedIds.has(a._id) && available.has(a.workerOpenid) ? applicantPhone(a) : L.maskPhone(applicantPhone(a)),
+      contactAvailable: available.has(a.workerOpenid),
+      contactUnlocked: unlockedIds.has(a._id) && available.has(a.workerOpenid),
+      unlockCost: unlockedIds.has(a._id) ? 0 : cost,
       status: a.status,
       coverLetter: a.coverLetter,
       createdAt: a.createdAt
@@ -128,6 +141,30 @@ exports.byJob = async (ctx) => {
     total: res.data.length,
     totalPage: 1
   })
+}
+
+const applicantPhone = a => a.workerPhoneEnc ? L.decryptText(a.workerPhoneEnc) : (a.workerPhone || '')
+
+exports.unlockContact = async (ctx) => {
+  const { jobId, appId } = ctx.params
+  const job = await L.db().collection('jobs').doc(jobId).get().catch(() => null)
+  if (!job?.data || job.data.ownerOpenid !== ctx.openid) return L.fail('无权查看', 403)
+  const record = await L.db().collection('applications').doc(appId).get().catch(() => null)
+  if (!record?.data || record.data.jobId !== jobId) return L.fail('报名记录不存在', 404)
+  const application = record.data
+  const users = await L.db().collection('users').where({ _openid: application.workerOpenid }).limit(1).get()
+  if (!users.data[0] || users.data[0].status === 1 || users.data[0].showPhone === false) return L.fail('该用户暂未开放联系方式', 403)
+  const phone = applicantPhone(application)
+  if (!phone) return L.fail('该用户未填写联系方式', 400)
+  const unlocked = await L.db().collection('applicationUnlocks').where({ openid: ctx.openid, applicationId: appId }).limit(1).get()
+  if (!unlocked.data.length) {
+    const cost = Math.max(1, Number(await L.getConfig('contactCost', 5)) || 5)
+    const charged = await L.db().collection('users').where({ _id: ctx.user._id, points: L.cmd().gte(cost) }).update({ data: { points: L.cmd().inc(-cost) } })
+    if (charged.stats.updated !== 1) return L.fail('积分不足，请先签到获取积分', 402)
+    await L.db().collection('applicationUnlocks').add({ data: { openid: ctx.openid, applicationId: appId, createdAt: Date.now() } })
+    await L.db().collection('wallet').add({ data: { openid: ctx.openid, type: 2, amount: -cost, businessType: '查看报名联系方式', businessId: appId, remark: application.workerName, relatedSnapshot: require('../finance-context').snapshot('application', application), createdAt: Date.now() } })
+  }
+  return L.ok({ contactPhone: phone, workerPhone: phone, contactUnlocked: true, unlockCost: 0 })
 }
 
 async function changeStatus(ctx, status) {

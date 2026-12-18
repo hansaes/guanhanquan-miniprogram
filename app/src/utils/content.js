@@ -6,10 +6,12 @@ export const content = reactive({
   brandName: '',
   searchPlaceholder: '',
   safetyNotice: '',
+  platformNotice: '',
   badges: {},
   tabs: [],
   shortcuts: [],
   dictionaries: {},
+  dictionaryHistory: {},
   services: [],
   faqs: []
 })
@@ -30,8 +32,10 @@ export function loadContent(force = false) {
     })
   return pending
 }
-export function dictionary(key) {
-  return content.dictionaries[key] || []
+export function dictionary(key, previousValue) {
+  const rows = content.dictionaries[key] || []
+  const previous = (content.dictionaryHistory?.[key] || []).find(item => String(item.value) === String(previousValue))
+  return previous ? [...rows, previous] : rows
 }
 export function indexFor(key, value) {
   return Math.max(
@@ -40,6 +44,6 @@ export function indexFor(key, value) {
   )
 }
 export function labelFor(key, value, fallback = '') {
-  const item = dictionary(key).find((x) => String(x.value) === String(value))
+  const item = dictionary(key, value).find((x) => String(x.value) === String(value))
   return item ? item.label : fallback
 }

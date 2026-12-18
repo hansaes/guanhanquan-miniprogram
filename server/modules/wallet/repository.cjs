@@ -12,10 +12,10 @@ async function integerSetting(client, key, fallback, min, max) {
 
 /**
  * @param {import('pg').PoolClient} client
- * @param {{openid: string, asset: 'points'|'balance', units: number, businessType: string, businessId: string, remark: string}} charge
+ * @param {{openid: string, asset: 'points'|'balance', units: number, businessType: string, businessId: string, remark: string, details?: object}} charge
  * @returns {Promise<boolean>}
  */
-async function debit(client, { openid, asset, units, businessType, businessId, remark }) {
+async function debit(client, { openid, asset, units, businessType, businessId, remark, details = {} }) {
   requireCondition(Number.isSafeInteger(units) && units >= 0, 409, 'INVALID_AMOUNT', '扣费金额不合法')
   // Money is passed as integer cents; conversion is performed by PostgreSQL numeric.
   const field = asset === 'points' ? 'points' : 'balance'
@@ -25,12 +25,28 @@ async function debit(client, { openid, asset, units, businessType, businessId, r
      WHERE openid = $1 AND status = 0 AND ${field} >= ${amount} RETURNING id`, [openid, units]
   )
   if (!updated.rowCount) return false
+  let relatedSnapshot = null
+  if (['查看联系方式', '置顶', '刷新'].includes(businessType)) {
+    const job = (await client.query('SELECT * FROM jobs WHERE id = $1', [businessId])).rows[0]
+    if (job) relatedSnapshot = require('../../../cloudfunctions/api/finance-context').snapshot('job', job)
+  }
   await client.query(
-    `INSERT INTO wallet (id, openid, type, amount, business_type, business_id, remark)
-     VALUES ($1, $2, $3, -($4::numeric / $5), $6, $7, $8)`,
-    [randomUUID(), openid, asset === 'points' ? 2 : 4, units, asset === 'points' ? 1 : 100, businessType, businessId, remark]
+    `INSERT INTO wallet (id, openid, type, amount, business_type, business_id, remark, attrs)
+     VALUES ($1, $2, $3, -($4::numeric / $5), $6, $7, $8, $9::jsonb)`,
+    [randomUUID(), openid, asset === 'points' ? 2 : 4, units, asset === 'points' ? 1 : 100, businessType, businessId, remark, JSON.stringify({ ...details, ...(relatedSnapshot ? { relatedSnapshot } : {}) })]
   )
   return true
+}
+
+/** @param {import('pg').PoolClient} client @param {{openid: string, units: number, businessId: string, remark: string, details: object}} credit */
+async function refundPoints(client, { openid, units, businessId, remark, details }) {
+  requireCondition(Number.isSafeInteger(units) && units >= 0, 409, 'INVALID_REFUND', '退还积分不合法')
+  await client.query('UPDATE users SET points = points + $2, updated_at = now() WHERE openid = $1', [openid, units])
+  const job = (await client.query('SELECT * FROM jobs WHERE id = $1', [businessId])).rows[0]
+  const relatedSnapshot = job ? require('../../../cloudfunctions/api/finance-context').snapshot('job', job) : null
+  await client.query(`INSERT INTO wallet (id, openid, type, amount, business_type, business_id, remark, attrs)
+    VALUES ($1, $2, 1, $3, '置顶退还', $4, $5, $6::jsonb)`,
+    [randomUUID(), openid, units, businessId, remark, JSON.stringify({ ...details, relatedSnapshot })])
 }
 
 /** @param {string} decimal */
@@ -42,4 +58,4 @@ function moneyToCents(decimal) {
   return cents
 }
 
-module.exports = { debit, integerSetting, moneyToCents }
+module.exports = { debit, refundPoints, integerSetting, moneyToCents }

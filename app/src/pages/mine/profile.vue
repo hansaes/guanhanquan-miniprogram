@@ -1,7 +1,7 @@
 <template>
   <view class="ui-page">
     <cu-custom isBack><template #content>个人资料</template></cu-custom>
-    <auth-gate title="登录后管理个人资料" @ready="load">
+    <auth-gate title="登录后管理个人资料" allow-incomplete @ready="load">
       <view class="ui-body">
         <page-state v-if="loading || error" :loading="loading" :error="error" @retry="load" />
         <view v-else class="ui-card"><profile-form :user="user" @saved="saved" /></view>

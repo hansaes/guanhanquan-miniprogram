@@ -9,7 +9,7 @@ module.exports = async function (fastify, opts) {
   await fastify.register(require('@fastify/cors'), {
     origin: opts.config.origins,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization']
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Debug-Session-Key']
   })
   await fastify.register(require('@fastify/rate-limit'), { max: 180, timeWindow: '1 minute' })
   await fastify.register(require('@fastify/multipart'), {

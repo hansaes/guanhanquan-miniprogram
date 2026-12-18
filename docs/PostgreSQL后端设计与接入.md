@@ -76,6 +76,8 @@ pnpm dev --host 127.0.0.1 --port 5186
 
 ## 新环境部署
 
+当前 IP 入口、随机后台路径、systemd 服务及 HTTP 真机联调配置见 [服务器部署说明](../server/deploy/README.md)。
+
 1. 使用 Node.js 22+、PostgreSQL 17。复制 `server/.env.example` 为 `.env`，设置数据库密码、四个独立随机密钥及至少 12 位管理员初始密码。`PUBLIC_BASE_URL` 为 `https://api.example.com/api`，`CORS_ORIGINS` 填后台真实来源。
 2. 可以在 server 目录执行 `docker compose up -d postgres` 启动 PostgreSQL；填写的 `POSTGRES_PASSWORD` 须与 `DATABASE_URL` 一致。安装 `npm ci` 后启动 `npm start`，服务启动自动执行迁移并初始化工种；也可单独 `npm run migrate`。
 3. 构建管理后台，设置 `VITE_API_BASE=https://api.example.com/api`，或者让同域网关将 `/api` 反向代理至服务。管理员首次正确登录完成初始化，之后可移除 `ADMIN_INIT_PASSWORD`。
@@ -102,7 +104,7 @@ pnpm dev --host 127.0.0.1 --port 5186
 3. 小程序构建配置正式 HTTPS `VITE_API_BASE`；微信后台配置对应 request、uploadFile、downloadFile 合法域名及用户隐私保护指引。
 4. 真机验证首次登录、拒绝或取消选择头像、微信昵称安全检测、资料回显、登录失效和返回来源页；手机号绑定另行验证。
 
-当前本地服务尚未配置微信 AppID/密钥，因此本地验收覆盖实际 PostgreSQL 会话与资料读写，以及模拟微信网关的自动测试，尚未完成真实微信 code 交换。登录跳转与会话回归运行 `node app/scripts/test-auth.cjs`。
+微信 AppID 与密钥从服务端环境配置读取。自动测试使用模拟微信网关；真实微信 code 交换需在真机完成。登录跳转与会话回归运行 `node app/scripts/test-auth.cjs`。
 
 ## 旧数据与验收边界
 

@@ -5,7 +5,7 @@
       <el-button type="primary" @click="open()">新增工种</el-button>
     </div>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
-    <el-table :data="rows" v-loading="loading">
+    <business-table export-name="工种" :export-columns="exportColumns" :paginated="false" :data="rows" :loading="loading">
       <el-table-column prop="name" label="工种名称" />
       <el-table-column prop="id" label="业务标识" />
       <el-table-column prop="sort" label="排序" />
@@ -16,12 +16,12 @@
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作">
+      <el-table-column label="操作" class-name="table-actions">
         <template #default="{ row }">
           <el-button link type="primary" @click="open(row)">编辑</el-button>
         </template>
       </el-table-column>
-    </el-table>
+    </business-table>
     <el-dialog v-model="visible" title="工种信息" width="480px">
       <el-form label-width="90px">
         <el-form-item label="业务标识">
@@ -49,6 +49,9 @@
 import { ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import api from '@/api/guanhanquan'
+import BusinessTable from '@/components/BusinessTable.vue'
+import { exportDate } from '@/utils/table-export'
+const exportColumns = [ ['工种名称','name'], ['业务标识','id'], ['排序','sort'], ['状态',row => row.enabled === false ? '停用' : '启用'] ].map(([label, value]) => ({ label, value }))
 const rows = ref([]),
   form = ref({}),
   loading = ref(false),

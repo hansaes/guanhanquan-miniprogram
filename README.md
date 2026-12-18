@@ -1,4 +1,4 @@
-# 管焊圈小程序
+# 核电海工小程序
 
 面向焊工、管工、铆工、起重工等蓝领技术工人的招工找活平台。招工方发布岗位，工人浏览联系，平台审核并管理黑名单。
 
@@ -68,6 +68,10 @@ node cloudfunctions/api/test/management.test.js
 后端 PostgreSQL 集成测试在隔离 schema 中运行，需要先配置 `TEST_DATABASE_URL`，执行方式见 [后端接入文档](docs/PostgreSQL后端设计与接入.md)。
 
 编译检查：
+
+手机网页演示版的地址、独立测试账号和部署方式见 [手机网页演示版](docs/手机网页演示版.md)。在 `app` 目录执行 `npm run build:h5:demo` 构建到 `app/dist/demo/h5/`。
+
+小程序正式构建输出到 `app/dist/production/mp-weixin/`，正式上传时单独导入该目录。调试构建 `npm run build:mp-weixin:debug` 输出到 `app/dist/build/mp-weixin/`，供仓库根目录的微信项目使用，两者互不覆盖。测试后台 `pnpm build:debug` 输出到 `admin/dist-debug/`，正式后台输出到 `admin/dist/`。
 
 ```powershell
 Set-Location app

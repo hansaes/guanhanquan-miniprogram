@@ -4,9 +4,11 @@ import {
   API_TIMEOUT,
   DEV_API_BASE,
   HTTP_API_BASE,
-  HTTP_DEV_LOGIN_KEY
+  HTTP_DEV_LOGIN_KEY,
+  DEBUG_SESSION_KEY
 } from '../config'
 import { clearAuth, promptLogin } from '@/utils/auth'
+import { isDebugSessionEnabled, debugClientId } from '@/utils/debug-session'
 
 /** 去掉 undefined / null / 空串，避免被序列化成 "undefined" 传给后端 */
 function prune(data) {
@@ -47,6 +49,51 @@ function handleFailure(body, options = {}) {
   uni.showToast({ title: (body && body.message) || '请求失败', icon: 'none' })
 }
 
+let networkNoticeOpen = false
+let lastNetworkNoticeAt = 0
+
+function handleNetworkFailure(err, path, method) {
+  const detail = String(err?.errMsg || err?.message || '')
+  const timeout = /timeout|timed out|超时/i.test(detail)
+  const offline = /offline|internet.disconnected|network.*unavailable|无网络/i.test(detail)
+  let domainBlocked = /url not in domain list|domain.*not.*allowed|url.*(https|scheme)|不在.*合法域名/i.test(detail)
+  const debugHttp = isDebugSessionEnabled() && /^http:\/\//i.test(HTTP_API_BASE)
+  // 扫码预览的手机调试开关独立于开发者工具中的 urlCheck。
+  // #ifdef MP-WEIXIN
+  if (debugHttp && !timeout && !offline) {
+    try {
+      const app = wx.getAppBaseInfo()
+      const device = wx.getDeviceInfo()
+      if (device.platform !== 'devtools' && app.enableDebug === false) domainBlocked = true
+    } catch {}
+  }
+  // #endif
+  const message = domainBlocked
+    ? (debugHttp ? '请在手机开启调试后重新进入' : '接口域名未通过微信校验')
+    : timeout ? '请求超时，请重试' : '网络连接失败，请检查网络'
+  const error = Object.assign(new Error(message), err, { message, networkError: true, reported: true })
+  // 只记录请求路径和原生原因，不记录请求数据、登录密钥或令牌。
+  console.warn('[API request failed]', method, path.split('?')[0], detail.replace(/https?:\/\/\S+/g, '[url]'))
+  if (!networkNoticeOpen && Date.now() - lastNetworkNoticeAt >= 3000) {
+    lastNetworkNoticeAt = Date.now()
+    if (domainBlocked) {
+      networkNoticeOpen = true
+      uni.showModal({
+        title: debugHttp ? '需要开启手机调试' : '接口连接失败',
+        content: debugHttp
+          ? '当前测试接口使用 HTTP。请在右上角“…”中选择“开发调试 / 打开调试”，退出小程序后重新扫码。'
+          : '当前接口未通过微信域名校验，请联系管理员检查服务器域名和 HTTPS 配置。',
+        showCancel: false,
+        confirmText: '知道了',
+        complete() { networkNoticeOpen = false }
+      })
+    } else {
+      uni.showToast({ title: message, icon: 'none' })
+    }
+  }
+  return error
+}
+
 function devRequest(path, method, data) {
   // 本地联调固定身份，始终命中种子数据（忽略历史随机 id）
   const openid = 'dev-openid'
@@ -76,14 +123,16 @@ function devRequest(path, method, data) {
 
 function httpRequest(path, method, data, options = {}) {
   return new Promise((resolve, reject) => {
-    const token = uni.getStorageSync('token')
+    const debugLogin = options.debugSession && isDebugSessionEnabled()
+    const token = debugLogin ? '' : uni.getStorageSync('token')
     uni.request({
       url: HTTP_API_BASE + path,
       method,
-      data,
+      data: method === 'GET' ? prune(data) : data,
       timeout: API_TIMEOUT,
       header: {
         'Content-Type': 'application/json',
+        ...(debugLogin && DEBUG_SESSION_KEY ? { 'X-Debug-Session-Key': DEBUG_SESSION_KEY } : {}),
         ...(token ? { Authorization: 'Bearer ' + token } : {})
       },
       success(res) {
@@ -95,14 +144,18 @@ function httpRequest(path, method, data, options = {}) {
         }
       },
       fail(err) {
-        uni.showToast({ title: '网络异常，请稍后重试', icon: 'none' })
-        reject(err)
+        reject(handleNetworkFailure(err, path, method))
       }
     })
   })
 }
 
 async function httpLogin(data) {
+  if (isDebugSessionEnabled()) {
+    const result = await httpRequest('/auth/debug-login', 'POST', { clientId: debugClientId() }, { authPrompt: false, debugSession: true })
+    uni.setStorageSync('token', result.data.token)
+    return result
+  }
   let result
   // #ifdef MP-WEIXIN
   const session = await new Promise((resolve, reject) =>
@@ -125,7 +178,7 @@ async function httpLogin(data) {
 export function callApi(path, method = 'GET', data = {}, options = {}) {
   if (HTTP_API_BASE)
     return path === '/auth/login' ? httpLogin(data) : httpRequest(path, method, data, options)
-  data = prune(data)
+  if (method === 'GET') data = prune(data)
   if (DEV_API_BASE) return devRequest(path, method, data)
   initCloud()
   return new Promise((resolve, reject) => {
@@ -181,8 +234,7 @@ export function uploadToCloud(filePath, dir = 'upload') {
           }
         },
         fail(err) {
-          uni.showToast({ title: '上传失败，请重试', icon: 'none' })
-          reject(err)
+          reject(handleNetworkFailure(err, '/files', 'POST'))
         }
       })
     })

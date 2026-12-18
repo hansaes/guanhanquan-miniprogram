@@ -17,6 +17,7 @@
           <view class="app-info">
             <text class="name">{{ a.workerName || '工友' }}</text>
             <text class="phone">{{ a.workerPhone }}</text>
+            <button class="contact" :disabled="contactBusy === a.id || !a.contactAvailable" @tap="contact(j, a)">{{ a.contactUnlocked ? '拨打电话' : '查看电话 · ' + a.unlockCost + '积分' }}</button>
             <text class="note" v-if="a.coverLetter">{{ a.coverLetter }}</text>
           </view>
           <view class="app-ops" v-if="a.status === 'pending'">
@@ -35,13 +36,22 @@
 <script>
 import api from '@/api/index.js'
 import { salaryText } from '@/utils/job'
+import { contactWorker } from '@/utils/worker-contact'
 export default {
   data() {
-    return { jobs: [], applicants: [], expanded: '', loading: false }
+    return { jobs: [], applicants: [], expanded: '', loading: false, contactBusy: '' }
   },
   onLoad() { this.load() },
   methods: {
     salaryText,
+    async contact(job, applicant) {
+      if (this.contactBusy) return
+      this.contactBusy = applicant.id
+      try {
+        const result = await contactWorker({ ...applicant, contactPhone: applicant.workerPhone }, () => api.unlockApplicantContact(job.id, applicant.id))
+        if (result) Object.assign(applicant, result)
+      } catch (e) {} finally { this.contactBusy = '' }
+    },
     async load() {
       this.loading = true
       try {
@@ -80,6 +90,7 @@ export default {
 .app { display: flex; justify-content: space-between; align-items: center; padding: 16rpx 0; }
 .name { font-size: var(--font-body); margin-right: 16rpx; }
 .phone { font-size: var(--font-small); color: var(--primary); }
+.contact { margin: 8px 0 0; padding: 0 12px; min-height: 44px; line-height: 44px; color: var(--primary); background: var(--primary-soft); font-size: var(--font-small); }
 .note { display: block; font-size: var(--font-caption); color: var(--muted); margin-top: 6rpx; }
 .ok { background: #52c41a; color: #fff; font-size: var(--font-caption); border-radius: 30rpx; padding: 0 20rpx; height: 56rpx; line-height: 56rpx; display: inline-block; margin-right: 12rpx; }
 .no { background: var(--canvas); color: var(--muted); font-size: var(--font-caption); border-radius: 30rpx; padding: 0 20rpx; height: 56rpx; line-height: 56rpx; display: inline-block; }

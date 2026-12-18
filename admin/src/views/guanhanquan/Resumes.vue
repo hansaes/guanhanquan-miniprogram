@@ -17,7 +17,7 @@
       <el-button type="primary" @click="load">查询</el-button>
     </el-form>
 
-    <el-table :data="rows" v-loading="loading" border stripe>
+    <business-table export-name="简历" :export-columns="exportColumns" :data="rows" :loading="loading" border stripe>
       <el-table-column prop="name" label="姓名" width="110" />
       <el-table-column prop="phone" label="手机号" width="130" />
       <el-table-column label="工种" width="150">
@@ -37,7 +37,7 @@
       <el-table-column label="更新时间" width="170">
         <template #default="{ row }">{{ fmt(row.updatedAt) }}</template>
       </el-table-column>
-      <el-table-column label="操作" width="180" fixed="right">
+      <el-table-column label="操作" class-name="table-actions" width="180" fixed="right">
         <template #default="{ row }">
           <template v-if="row.reviewStatus === 0">
             <el-button size="small" type="success" @click="review(row, true)">通过</el-button>
@@ -46,7 +46,7 @@
           <span v-else-if="row.rejectReason" class="reason">{{ row.rejectReason }}</span>
         </template>
       </el-table-column>
-    </el-table>
+    </business-table>
 
     <el-pagination v-model:current-page="query.page" :page-size="query.pageSize" :total="total"
       layout="total, prev, pager, next" style="margin-top: 16px" @current-change="load" />
@@ -57,7 +57,10 @@
 import { reactive, ref, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import api from '@/api/guanhanquan'
+import BusinessTable from '@/components/BusinessTable.vue'
+import { exportDate } from '@/utils/table-export'
 
+const exportColumns = [ ['记录ID','id'], ['姓名','name'], ['手机号','phone'], ['工种','jobTypes'], ['证书','certificateInfo'], ['工龄','workExperience'], ['期望地区','expectArea'], ['期望薪资','expectSalary'], ['技术描述','techDescription'], ['状态',row => ['待审核','已通过','已驳回'][row.reviewStatus] || '未知'], ['驳回原因','rejectReason'], ['更新时间',row => exportDate(row.updatedAt)] ].map(([label, value]) => ({ label, value }))
 const rows = ref([])
 const total = ref(0)
 const loading = ref(false)

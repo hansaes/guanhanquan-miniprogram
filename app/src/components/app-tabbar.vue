@@ -1,7 +1,7 @@
 <template>
   <view class="app-tabbar" role="navigation" aria-label="主导航">
     <button
-      v-for="(tab, i) in tabs"
+      v-for="tab in visibleTabs"
       :key="tab.path"
       class="app-tab"
       role="button"
@@ -9,23 +9,23 @@
       hover-class="tab-pressed"
       :hover-start-time="0"
       :hover-stay-time="120"
-      :class="{ selected: current === i }"
-      :aria-label="labels[i]"
-      :aria-current="current === i ? 'page' : undefined"
-      @tap="go(tab.path, i)"
-      @keydown.enter.prevent="go(tab.path, i)"
-      @keydown.space.prevent="go(tab.path, i)"
+      :class="{ selected: current === tab.index }"
+      :aria-label="labels[tab.index]"
+      :aria-current="current === tab.index ? 'page' : undefined"
+      @tap="go(tab.path, tab.index)"
+      @keydown.enter.prevent="go(tab.path, tab.index)"
+      @keydown.space.prevent="go(tab.path, tab.index)"
     >
       <view class="tab-symbol">
         <view class="tab-icon" aria-hidden="true">
           <uni-icons
-            :type="current === i ? tab.activeIcon : tab.icon"
+            :type="current === tab.index ? tab.activeIcon : tab.icon"
             :size="25"
-            :color="current === i ? '#2563eb' : '#657287'"
+            :color="current === tab.index ? '#2563eb' : '#657287'"
           />
         </view>
       </view>
-      <text>{{ labels[i] }}</text>
+      <text>{{ labels[tab.index] }}</text>
     </button>
   </view>
 </template>
@@ -37,12 +37,15 @@ export default {
     content,
     switching: false,
     tabs: [
-      { path: '/pages/index/index', icon: 'home', activeIcon: 'home-filled' },
-      { path: '/pages/publish/index', icon: 'plus', activeIcon: 'plus-filled' },
-      { path: '/pages/mine/mine', icon: 'person', activeIcon: 'person-filled' }
+      { index: 0, path: '/pages/index/index', icon: 'home', activeIcon: 'home-filled' },
+      { index: 1, path: '/pages/publish/index', icon: 'plus', activeIcon: 'plus-filled' },
+      { index: 2, path: '/pages/mine/mine', icon: 'person', activeIcon: 'person-filled' }
     ]
   }),
   computed: {
+    visibleTabs() {
+      return this.tabs
+    },
     labels() {
       const labels = this.content.tabs
       // 兼容已发布接口中的四项导航配置，保留个人中心的自定义名称。

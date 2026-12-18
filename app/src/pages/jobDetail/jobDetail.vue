@@ -1,6 +1,6 @@
 <template>
   <view class="ui-page detail">
-    <cu-custom isBack><template #content>招工详情</template></cu-custom>
+    <cu-custom v-if="!timelinePreview" isBack><template #content>招工详情</template></cu-custom>
     <page-state
       v-if="loading || !job"
       :loading="loading"
@@ -9,7 +9,24 @@
       @retry="load"
     />
     <view v-else class="ui-enter">
+      <view v-if="job.canManage && !timelinePreview" class="manager-actions">
+        <button role="button" :disabled="changingAccess || [5, 7].includes(job.status)" @tap="editRejected"><uni-icons type="compose" size="18" color="#2563eb" /><text>编辑帖子</text></button>
+        <button role="button" :loading="changingAccess" :disabled="changingAccess || [5, 7].includes(job.status)" @tap="setContactAccess">{{ job.contactFree ? '取消免费查看' : '设为免费查看' }}</button>
+      </view>
+      <view v-if="job.canManage && !job.isOwner && job.status !== 1" class="review-notice">
+        <text class="review-title">{{ ({ 0: '待审核', 2: '已暂停', 3: '已过期', 4: '审核未通过', 6: '举报待审核', 7: '删除待审核' })[job.status] }}</text>
+        <text v-if="job.rejectReason" class="review-reason">{{ job.rejectReason }}</text>
+      </view>
+      <view v-if="job.isOwner && job.rejectReason" class="review-notice">
+        <text class="review-title">{{ job.status === 4 ? '审核未通过' : '删除申请未通过' }}</text>
+        <text class="review-reason">{{ job.rejectReason }}</text>
+        <button v-if="job.status === 4" role="button" class="ui-button" @tap="editRejected">修改并重新提交</button>
+      </view>
+      <template v-if="job.contentFormat !== 'post'">
       <view class="detail-section summary">
+        <view class="summary-actions">
+          <button v-if="!timelinePreview && !job.isOwner && job.status === 1" role="button" class="report" @tap="reportJob">举报</button>
+        </view>
         <view class="title-row">
           <text class="job-title">{{ job.title }}</text>
           <text class="amount">{{ salaryText(job) }}</text>
@@ -40,7 +57,15 @@
         </view>
       </view>
       <view class="detail-section">
+        <view class="section-title">招工介绍</view>
+        <text class="job-intro">{{ job.intro || '暂无补充介绍' }}</text>
+      </view>
+      <view class="detail-section">
         <view class="section-title">岗位要求</view>
+        <view class="row">
+          <text class="label">工龄要求</text>
+          <text class="value">{{ labelFor('jobExperience', job.experienceReq, '不限') }}</text>
+        </view>
         <view class="row">
           <text class="label">证书要求</text>
           <text class="value">
@@ -58,6 +83,14 @@
         <view v-if="job.otherReq" class="row">
           <text class="label">其他要求</text>
           <text class="value">{{ job.otherReq }}</text>
+        </view>
+        <view v-if="job.criminalRecordReq" class="row">
+          <text class="label">无犯罪证明</text>
+          <text class="value">{{ labelFor('criminalRecordRequirements', job.criminalRecordReq) }}</text>
+        </view>
+        <view v-if="job.workLanguage" class="row">
+          <text class="label">工作语言</text>
+          <text class="value">{{ job.workLanguage }}</text>
         </view>
       </view>
       <view class="detail-section">
@@ -78,9 +111,22 @@
           <text class="label">其他福利</text>
           <text class="value">{{ job.otherBenefits }}</text>
         </view>
+        <view v-if="job.medicalExamCost" class="row">
+          <text class="label">体检费</text>
+          <text class="value">{{ labelFor('medicalExamCosts', job.medicalExamCost) }}</text>
+        </view>
+      </view>
+      </template>
+      <view v-else class="detail-section post-detail">
+        <view class="post-heading"><text>{{ job.employerName || job.contactName || '招工方' }}</text><button v-if="!timelinePreview && !job.isOwner && job.status === 1" role="button" class="report" @tap="reportJob">举报</button></view>
+        <text class="post-title">{{ job.title }}</text>
+        <text class="post-time">{{ timeAgo(job.createdAt) }}</text>
+        <text class="job-intro post-body">{{ job.intro }}</text>
+        <post-images :images="job.images || []" />
+        <view v-if="job.workArea" class="post-location"><uni-icons type="location-filled" size="17" color="#657287" /><text>{{ job.workArea }}</text></view>
       </view>
       <view class="detail-section contact-section">
-        <view class="publisher">
+        <view v-if="job.contentFormat !== 'post'" class="publisher">
           <view class="ui-avatar">
             <uni-icons type="person-filled" size="28" color="#7c94bd" />
           </view>
@@ -101,15 +147,18 @@
               >{{ job.employerName }}</text
             >
           </view>
-          <button role="button" class="report" @tap="reportJob">举报</button>
         </view>
-        <view class="phone-row">
-          <text>{{ job.contactPhone }}{{ job.wechatSame ? ' · 微信同号' : '' }}</text>
-          <button role="button" @tap="queryBlack">信用查询</button>
+        <view v-if="job.contactPhone" class="phone-row">
+          <text>手机号 {{ job.contactPhone }}</text>
+          <button v-if="job.contactUnlocked && !timelinePreview" role="button" @tap="callPhone">拨号</button>
+        </view>
+        <view v-if="job.contactWechat" class="phone-row">
+          <text>微信号 {{ job.contactWechat }}</text>
+          <button v-if="job.contactUnlocked && !timelinePreview" role="button" @tap="copyWechat">复制微信号</button>
         </view>
         <button
           role="button"
-          v-if="!job.isOwner"
+          v-if="!timelinePreview && !job.isOwner && job.status === 1"
           class="apply"
           :disabled="applied || applying"
           :loading="applying"
@@ -122,8 +171,9 @@
         <uni-icons type="info" size="15" color="#8b95a5" />
         <text>{{ content.safetyNotice }}</text>
       </view>
+      <platform-notice />
     </view>
-    <view v-if="job" class="bottom-bar">
+    <view v-if="job && !timelinePreview" class="bottom-bar">
       <button
         role="button"
         class="icon-action"
@@ -137,7 +187,7 @@
         />
         <text>{{ favorited ? '已收藏' : '收藏' }}</text>
       </button>
-      <button role="button" class="icon-action" open-type="share">
+      <button v-if="shareable" role="button" class="icon-action" @tap="$refs.shareSheet.open()">
         <uni-icons type="redo" size="25" color="#8a94a3" />
         <text>分享</text>
       </button>
@@ -148,33 +198,46 @@
         :disabled="unlocking"
         @tap="job.isOwner ? goManage() : contact()"
       >
-        {{ job.isOwner ? '管理信息' : job.contactUnlocked ? '一键拨号' : '查看电话' }}
+        {{ job.isOwner ? '管理信息' : job.contactUnlocked ? (job.contactPhone ? '一键拨号' : '复制微信号') : job.contactFree ? '免费查看联系方式' : '查看联系方式 · ' + job.unlockCost + '积分' }}
       </button>
     </view>
+    <share-sheet v-if="!timelinePreview" ref="shareSheet" :image-url="shareImage" />
+    <job-share-cover ref="shareCover" :job="job" @ready="shareImage = $event" />
   </view>
 </template>
 <script>
 import api from '@/api/index.js'
-import { salaryText } from '@/utils/job'
+import { salaryText, timeAgo } from '@/utils/job'
 import { content, loadContent, labelFor } from '@/utils/content'
 import { session, isLoggedIn, requireLogin } from '@/utils/auth'
+import ShareSheet from '@/components/share-sheet.vue'
+import JobShareCover from '@/components/job-share-cover.vue'
+import PostImages from '@/components/post-images.vue'
+import { jobShare, canShareJob, isTimelinePreview, setPageShareEnabled } from '@/utils/share'
 
 export default {
+  components: { ShareSheet, JobShareCover, PostImages },
   data() {
     return {
       content,
+      timelinePreview: isTimelinePreview(),
       error: '',
       session,
       applying: false,
       jobId: '',
       job: null,
+      shareImage: '',
       loading: true,
       applied: false,
       favorited: false,
-      unlocking: false
+      unlocking: false,
+      changingAccess: false
     }
   },
   computed: {
+    shareable() {
+      return canShareJob(this.job)
+    },
     payTypeText() {
       return labelFor('payTypes', this.job && this.job.payType, '面议')
     },
@@ -186,46 +249,80 @@ export default {
     }
   },
   onLoad(options) {
+    setPageShareEnabled(false)
     this.jobId = options.id || options.jobId || ''
     if (!this.jobId) {
       this.loading = false
       return
     }
     loadContent().catch(() => {})
-    this.load()
+    if (this.timelinePreview || session.authReady) this.load()
   },
   onShareAppMessage() {
-    return {
-      title: this.job ? this.job.title + ' ' + salaryText(this.job) : '管焊圈招工',
-      path: '/pages/jobDetail/jobDetail?id=' + this.jobId
+    this.$refs.shareSheet?.close()
+    const job = this.job
+    const cover = this.$refs.shareCover
+    const payload = jobShare(job, false, cover?.currentImage())
+    if (canShareJob(job) && cover) {
+      payload.promise = cover.prepare().then(image => jobShare(this.job, false, image))
     }
+    return payload
+  },
+  onShareTimeline() {
+    // 朋友圈使用方形品牌缩略图；具体待遇由同一份岗位分享标题展示。
+    return jobShare(this.job, true)
   },
   onShow() {
+    setPageShareEnabled(canShareJob(this.job))
     if (this.job && session.authReady) this.load()
   },
   watch: {
     'session.authReady'(ready) {
-      if (ready && this.job) {
-        this.checkApplied()
-        this.checkFavorite()
-      }
+      if (ready && this.jobId) this.load()
     }
   },
   methods: {
     salaryText,
+    timeAgo,
     labelFor,
+    editRejected() {
+      uni.navigateTo({ url: '/pages/employer/jobPost?id=' + encodeURIComponent(this.jobId) })
+    },
+    setContactAccess() {
+      if (this.changingAccess || !this.job?.canManage) return
+      const free = !this.job.contactFree
+      uni.showModal({
+        title: free ? '免费查看联系方式' : '取消免费查看',
+        content: free ? '所有用户查看此帖联系方式将不扣积分，已扣积分不退还。确认设置？' : '尚未解锁的用户将按积分规则查看，已解锁的用户不重复扣费。确认取消？',
+        success: async result => {
+          if (!result.confirm || this.changingAccess) return
+          this.changingAccess = true
+          try {
+            await api.setJobContactAccess(this.jobId, free)
+            await this.load()
+            uni.showToast({ title: '已更新', icon: 'success' })
+          } catch { await this.load() }
+          finally { this.changingAccess = false }
+        }
+      })
+    },
     async load() {
+      const request = this._loadSequence = (this._loadSequence || 0) + 1
       this.loading = true
       this.error = ''
       try {
         const res = await api.getJobDetail(this.jobId)
+        if (request !== this._loadSequence) return
         this.job = res.data
+        setPageShareEnabled(canShareJob(this.job))
         await Promise.all([this.checkApplied(), this.checkFavorite()])
       } catch (e) {
+        if (request !== this._loadSequence) return
         this.job = null
+        setPageShareEnabled(false)
         this.error = e && e.code === 404 ? '信息不存在或已下架' : '招工信息加载失败'
       } finally {
-        this.loading = false
+        if (request === this._loadSequence) this.loading = false
       }
     },
     async checkApplied() {
@@ -254,9 +351,10 @@ export default {
     },
     unlock() {
       if (!requireLogin()) return
+      if (this.job.contactFree && this.job.unlockCost === 0) return this.doUnlock()
       uni.showModal({
         title: '解锁联系方式',
-        content: `将消耗 ${this.job.unlockCost} 积分查看老板电话，确认继续？`,
+        content: `将消耗 ${this.job.unlockCost} 积分查看联系方式，确认继续？`,
         success: (r) => {
           if (r.confirm) this.doUnlock()
         }
@@ -266,22 +364,31 @@ export default {
       if (this.unlocking) return
       this.unlocking = true
       try {
-        const res = await api.unlockContact(this.jobId)
+        const res = await api.unlockContact(this.jobId, this.job.unlockCost)
         this.job.contactPhone = res.data.contactPhone
+        this.job.contactWechat = res.data.contactWechat || ''
         this.job.contactUnlocked = true
+        if (this.job.contentFormat === 'post') {
+          try { this.job = (await api.getJobDetail(this.jobId)).data } catch {}
+        }
         uni.showToast({ title: '已解锁', icon: 'success' })
       } catch (e) {
-        // 积分不足等错误已由请求层提示
+        if (e.code === 409) await this.load()
       } finally {
         this.unlocking = false
       }
     },
     contact() {
-      if (this.job.contactUnlocked) this.callPhone()
+      if (this.job.contactUnlocked) this.job.contactPhone ? this.callPhone() : this.copyWechat()
       else this.unlock()
     },
     callPhone() {
+      if (!this.job.contactUnlocked || !this.job.contactPhone) return
       uni.makePhoneCall({ phoneNumber: this.job.contactPhone })
+    },
+    copyWechat() {
+      if (!this.job.contactUnlocked || !this.job.contactWechat) return
+      uni.setClipboardData({ data: this.job.contactWechat, fail: () => uni.showToast({ title: '复制失败，请重试', icon: 'none' }) })
     },
     async applyJob() {
       if (!requireLogin()) return
@@ -304,15 +411,9 @@ export default {
         this.favorited = res.data.favorited
       } catch (e) {}
     },
-    queryBlack() {
-      uni.navigateTo({
-        url:
-          '/pages/blacklist/query?phone=' + (this.job.contactUnlocked ? this.job.contactPhone : '')
-      })
-    },
     reportJob() {
       if (!requireLogin()) return
-      uni.navigateTo({ url: '/pages/report/report?id=' + this.jobId })
+      uni.navigateTo({ url: '/pages/report/report?id=' + encodeURIComponent(this.jobId) })
     },
     goManage() {
       uni.navigateTo({ url: '/pages/employer/jobManage' })
@@ -321,6 +422,19 @@ export default {
 }
 </script>
 <style scoped>
+.manager-actions { display: flex; gap: 12px; padding: 12px 16px; background: var(--primary-soft); }
+.manager-actions button { display: flex; align-items: center; justify-content: center; gap: 6px; flex: 1; min-height: 44px; margin: 0; padding: 8px; background: #fff; color: var(--primary); font-size: var(--font-body); }
+.manager-actions button::after { border: 0; }
+.post-title { display: block; font-size: var(--font-title); font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; margin: 16px 0; }
+.post-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; font-size: var(--font-heading); font-weight: 600; }
+.post-time { display: block; margin: 4px 0 20px; font-size: var(--font-caption); color: var(--muted); }
+.post-body { display: block; font-size: var(--font-control); }
+.post-location { display: flex; align-items: center; gap: 6px; margin-top: 20px; color: var(--muted); font-size: var(--font-body); }
+.review-notice { display: flex; flex-direction: column; gap: 20rpx; margin: 24rpx 32rpx; padding: 28rpx; border-left: 3px solid var(--danger); border-radius: 12rpx; background: var(--canvas); }
+.review-title { color: var(--danger); font-size: var(--font-heading); font-weight: 600; }
+.review-reason { color: var(--text); font-size: var(--font-body); line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.review-notice .ui-button { width: 100%; }
+.job-intro { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.8; }
 .detail {
   padding-bottom: calc(150rpx + env(safe-area-inset-bottom));
 }
@@ -441,11 +555,11 @@ export default {
   color: var(--muted);
   margin-top: 8rpx;
 }
+.summary-actions { display: flex; justify-content: flex-end; }
 .report {
-  border: 2rpx solid #5586ff;
-  border-radius: 40rpx;
-  padding: 0 28rpx;
-  color: var(--primary);
+  border: 0;
+  padding: 0 12rpx;
+  color: var(--muted);
   min-height: 44px;
   line-height: 44px;
   font-size: var(--font-small);
@@ -462,6 +576,7 @@ export default {
   font-size: var(--font-small);
 }
 .phone-row button {
+  flex-shrink: 0;
   min-height: 44px;
   background: transparent;
   padding: 8rpx 0;
@@ -469,6 +584,7 @@ export default {
   color: var(--primary);
   font-size: var(--font-small);
 }
+.phone-row > text { flex: 1; min-width: 0; overflow-wrap: anywhere; margin-right: 12px; }
 .apply {
   margin-top: 20rpx;
   color: var(--primary);

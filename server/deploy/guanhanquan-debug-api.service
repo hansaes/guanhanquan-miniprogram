@@ -1,0 +1,23 @@
+[Unit]
+Description=Guanhanquan isolated debug API
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ghq
+Group=ghq
+WorkingDirectory=/opt/guanhanquan/current/server
+EnvironmentFile=/etc/guanhanquan/debug.env
+ExecStart=/usr/local/bin/node index.cjs
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/guanhanquan/debug-uploads
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

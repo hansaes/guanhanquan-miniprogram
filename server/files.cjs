@@ -29,12 +29,12 @@ async function transform(value, fn) {
   }
   return fn(value)
 }
-async function normalizeFiles(value, ctx, db, config) {
+async function normalizeFiles(value, ctx, db, config, retainedFiles = new Set()) {
   return transform(value, async v => {
     const id = fileId(v, config)
     if (!id) return v
     const file = await db.collection('uploads').doc(id).get().catch(() => null)
-    if (!file?.data || (!ctx.admin && (!ctx.openid || file.data.openid !== ctx.openid))) throw Object.assign(new Error('无权引用该文件'), { statusCode: 403 })
+    if (!file?.data || (!ctx.admin && !retainedFiles.has(id) && (!ctx.openid || file.data.openid !== ctx.openid))) throw Object.assign(new Error('无权引用该文件'), { statusCode: 403 })
     return 'ghq://' + id
   })
 }
@@ -56,7 +56,11 @@ function hydrateFiles(value, config, context = {}, db) {
     if (await referenced('trainings', { enabled: true, cover: reference })) return true
     if (await referenced('banners', { enabled: true, imageUrl: reference })) return true
     if (await referenced('resumes', { status: 0, reviewStatus: 1, avatar: reference })) return true
+    const postImages = db.RegExp({ regexp: reference + '("|,|\\]|$)', options: '' })
+    if (await referenced('jobs', { status: 1, expireAt: db.command.gt(Date.now()), images: postImages })) return true
     if (context.openid) {
+      if (context.isMiniAdmin === true && await referenced('jobs', { images: postImages })) return true
+      if (await referenced('jobs', { ownerOpenid: context.openid, images: postImages })) return true
       // The adapter supports regex matching of array items through its public
       // collection API. Boundaries ensure a different file cannot match a prefix.
       const certificateImages = db.RegExp({ regexp: '(^|,)' + reference + '(,|$)', options: '' })
@@ -78,7 +82,7 @@ function imageType(buffer) {
   return null
 }
 async function upload(req, ctx, db, config) {
-  if (!ctx.openid) throw Object.assign(new Error('请先登录'), { statusCode: 401 })
+  if (!ctx.openid && !ctx.admin) throw Object.assign(new Error('请先登录'), { statusCode: 401 })
   const part = await req.file()
   if (!part) throw Object.assign(new Error('请选择图片'), { statusCode: 400 })
   const bytes = await part.toBuffer()
@@ -91,7 +95,8 @@ async function upload(req, ctx, db, config) {
   await fs.writeFile(target, bytes, { flag: 'wx' })
   try {
     await db.collection('uploads').doc(id).set({ data: {
-      openid: ctx.openid, filename, mimeType: type[1], size: bytes.length,
+      openid: ctx.admin ? null : ctx.openid, adminId: ctx.admin?.adminId || null,
+      filename, mimeType: type[1], size: bytes.length,
       dir: String(req.query.dir || 'upload').slice(0, 32), createdAt: Date.now()
     } })
   } catch (error) { await fs.unlink(target); throw error }

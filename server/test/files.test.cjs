@@ -17,6 +17,7 @@ function database(records = {}) {
   const queries = []
   return {
     queries,
+    command: { gt: value => ({ gt: value }) },
     RegExp({ regexp, options }) { return new RegExp(regexp, options) },
     collection(name) {
       return {
@@ -31,6 +32,7 @@ function database(records = {}) {
             queries.push({ name, filter })
             return { data: (data[name] || []).filter(row => Object.entries(filter).every(([key, expected]) => {
               if (expected instanceof RegExp) return expected.test(Array.isArray(row[key]) ? row[key].join(',') : String(row[key] || ''))
+              if (expected && typeof expected === 'object' && 'gt' in expected) return row[key] > expected.gt
               return row[key] === expected
             })).slice(0, 1) }
           } } } }

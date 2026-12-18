@@ -1,5 +1,5 @@
 const L = require('../lib')
-const { defaults } = require('../content')
+const { defaults, fixedDictionaries, systemDictionaries, numericDictionaries } = require('../content')
 const categories = require('./categories')
 
 function normalizeTabs(tabs) {
@@ -11,8 +11,17 @@ async function load() {
   const saved = await L.getConfig('uiContent', {})
   return Object.assign({}, defaults, saved, {
     tabs: normalizeTabs(saved.tabs || defaults.tabs),
+    shortcuts: [],
+    faqs: [],
+    services: defaults.services.map(item => ({ ...item, ...(saved.services || []).find(row => row.value === item.value), path: item.path })),
     badges: Object.assign({}, defaults.badges, saved.badges),
-    dictionaries: Object.assign({}, defaults.dictionaries, saved.dictionaries)
+    dictionaries: Object.fromEntries(Object.entries(defaults.dictionaries).map(([key, value]) => {
+      const rows = saved.dictionaries?.[key] || value
+      // 新增固定选项补入旧配置，保留运营已保存的名称和顺序。
+      return [key, fixedDictionaries.includes(key)
+        ? [...rows, ...value.filter(item => !rows.some(row => row.value === item.value))]
+        : rows]
+    }))
   })
 }
 
@@ -21,15 +30,20 @@ exports.publicContent = async () => {
   return L.ok(
     Object.assign({}, content, {
       shortcuts: content.shortcuts.filter((x) => x.enabled !== false),
-      services: content.services.filter((x) => x.enabled !== false)
+      services: content.services.filter((x) => x.enabled !== false),
+      dictionaries: Object.fromEntries(Object.entries(content.dictionaries).map(([key, rows]) => [key, rows.filter(row => row.enabled !== false)])),
+      dictionaryHistory: Object.fromEntries(Object.entries(content.dictionaries).map(([key, rows]) => [key, rows.filter(row => row.enabled === false)]))
     })
   )
 }
 exports.get = async () => L.ok(await load())
+exports.load = load
 exports.save = async (ctx) => {
-  const data = { ...ctx.data, tabs: normalizeTabs(ctx.data.tabs) }
-  if (JSON.stringify(data).length > 40000) return L.fail('内容过长')
-  for (const key of ['brandName', 'searchPlaceholder', 'safetyNotice']) {
+  const data = { ...ctx.data, dictionaries: { ...ctx.data.dictionaries }, faqs: [], tabs: normalizeTabs(ctx.data.tabs) }
+  if (JSON.stringify(data).length > 120000) return L.fail('内容过长')
+  const previous = await load()
+  if (data.platformNotice === undefined) data.platformNotice = previous.platformNotice
+  for (const key of ['brandName', 'searchPlaceholder', 'safetyNotice', 'platformNotice']) {
     if (typeof data[key] !== 'string' || !data[key].trim() || data[key].length > 200)
       return L.fail('请填写有效的' + key)
   }
@@ -74,20 +88,28 @@ exports.save = async (ctx) => {
   }
   for (const [key, original] of Object.entries(defaults.dictionaries)) {
     const rows = data.dictionaries && data.dictionaries[key]
-    if (!Array.isArray(rows) || !rows.length || rows.length > 40)
-      return L.fail('选项不能为空：' + key)
+    if (!Array.isArray(rows) || !rows.some(row => row?.enabled !== false) || rows.filter(row => row?.enabled !== false).length > 40 || rows.length > 400)
+      return L.fail('每组需保留1–40个选项：' + key)
     const seen = new Set()
     for (const row of rows) {
       if (
-        !['string', 'number'].includes(typeof row.value) ||
+        !row || !['string', 'number'].includes(typeof row.value) ||
         !String(row.value).trim() ||
+        String(row.value).length > 80 ||
+        (typeof row.value === 'number' && !Number.isSafeInteger(row.value)) ||
         !row.label ||
         typeof row.label !== 'string' ||
-        row.label.length > 40 ||
+        !row.label.trim() || row.label.length > 40 ||
+        (row.enabled !== undefined && typeof row.enabled !== 'boolean') ||
         seen.has(String(row.value))
       )
         return L.fail('选项无效或业务值重复：' + key)
       seen.add(String(row.value))
+      if (numericDictionaries.includes(key) && (typeof row.value !== 'number' || row.value < (key === 'timeRanges' ? 0 : 1))) return L.fail('选项标识无效：' + key)
+      if (!numericDictionaries.includes(key) && typeof row.value !== 'string') return L.fail('选项标识无效：' + key)
+      if (key === 'reportTypes' && row.value === 6) return L.fail('此举报类型标识已保留')
+      if (systemDictionaries.includes(key) && !original.some(item => item.value === row.value)) return L.fail('请选择支持的计算单位：' + key)
+      row.label = row.label.trim()
       if (
         key === 'salaryRanges' &&
         (!Number.isFinite(row.min) ||
@@ -103,19 +125,10 @@ exports.save = async (ctx) => {
       )
         return L.fail('时间范围无效')
     }
-    if (
-      [
-        'salaryUnits',
-        'payTypes',
-        'accommodation',
-        'travel',
-        'reportTypes',
-        'blacklistReasons'
-      ].includes(key) &&
-      (rows.length !== original.length ||
-        original.some((x) => !rows.some((r) => r.value === x.value)))
-    )
-      return L.fail('固定业务选项只能调整名称和顺序：' + key)
+    // 删除只关闭选择入口，保留历史名称和标识，下一次新增不会复用旧值。
+    data.dictionaries[key] = [...rows.map(row => ({ value: row.value, label: row.label, enabled: row.enabled !== false,
+      ...(key === 'salaryRanges' ? { min: row.min, max: row.max } : {}) })),
+      ...previous.dictionaries[key].filter(row => !seen.has(String(row.value))).map(row => ({ ...row, enabled: false }))]
   }
   if (
     !Array.isArray(data.faqs) ||

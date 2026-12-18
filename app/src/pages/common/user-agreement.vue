@@ -3,7 +3,7 @@
     <cu-custom bgColor="bg-white" isBack><template #content>用户协议</template></cu-custom>
     <view class="doc">
       <view class="h">一、服务内容</view>
-      <view class="p">管焊圈为招工方与工人提供信息发布与浏览服务，平台不参与用工关系，不代收工资。</view>
+      <view class="p">核电海工为招工方与工人提供信息发布与浏览服务，平台不参与用工关系，不代收工资。</view>
 
       <view class="h">二、信息发布规范</view>
       <view class="p">发布的岗位信息须真实、完整，不得含有虚假薪资、收费招聘、违法违规内容。平台有权对信息进行审核、驳回或下架。</view>

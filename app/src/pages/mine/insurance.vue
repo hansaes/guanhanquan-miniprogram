@@ -3,6 +3,7 @@
     <cu-custom bgColor="bg-white" isBack>
       <template #content>保险</template>
     </cu-custom>
+    <debug-notice />
 
     <view class="tabs">
       <view :class="['tab', tab === 'buy' && 'active']" @tap="tab = 'buy'">可购买</view>

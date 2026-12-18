@@ -1,5 +1,5 @@
 {
-    "name" : "管焊圈",
+    "name" : "核电海工",
     "appid" : "wx382e1c4118294981",
     "description" : "",
     "versionName" : "1.0.0",
@@ -57,16 +57,32 @@
             }
         },
         /* 小程序特有相关 */
-        "appid" : "",
+        "appid" : "wx54229608cdcd1f83",
         "setting" : {
-            "urlCheck" : false
+            "urlCheck" : false,
+            "minified" : true,
+            "minifyWXSS" : true,
+            "minifyWXML" : true,
+            "uploadWithSourceMap" : false,
+            "compileHotReLoad" : false
+        },
+        "packOptions" : {
+            "ignore" : [
+                { "type" : "folder", "value" : "cloudfunctions" },
+                { "type" : "file", "value" : "static/img/default/shili.png" },
+                { "type" : "file", "value" : "static/img/share.png" },
+                { "type" : "suffix", "value" : ".map" }
+            ],
+            "include" : [
+                { "type" : "file", "value" : "api/paid-command.js" },
+                { "type" : "file", "value" : "utils/contact-text.js" }
+            ]
         },
         "usingComponents" : true
     },
     "h5" : {
         "router" : {
-            "mode" : "history",
-            "base" : "/"
+            "mode" : "history"
         },
         "publicPath" : "/",
         "devServer" : {
@@ -79,7 +95,7 @@
                 }
             }
         },
-        "title" : "管焊圈",
+        "title" : "核电海工",
         "template" : "index.html",
         "domain" : "https://lgpt.ybyq.wang/"
     }

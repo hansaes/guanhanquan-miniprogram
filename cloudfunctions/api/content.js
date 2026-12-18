@@ -2,32 +2,51 @@
 const options = (labels) => labels.map((label, i) => ({ value: i + 1, label }))
 const words = (labels) => labels.map((label) => ({ value: label, label }))
 const defaults = {
-  brandName: '管焊圈',
+  brandName: '核电海工',
   searchPlaceholder: '搜索工种、地区、薪资',
   safetyNotice: '凡要求缴纳押金、保证金的招工信息，请谨慎核实并举报。',
+  platformNotice: '平台只提供信息展示服务，信息真实性需自己核实确认。',
   badges: { urgent: '急招', top: '置顶', verified: '企业认证' },
   tabs: ['首页', '发布招工', '我的'],
-  shortcuts: [
-    { value: 'urgent', label: '急招专区', icon: 'fire-filled', tone: 'blue', enabled: true },
-    { value: 'verified', label: '名企直招', icon: 'auth-filled', tone: 'green', enabled: true },
-    { value: 'latest', label: '今日最新', icon: 'calendar-filled', tone: 'orange', enabled: true },
-    { value: 'salary', label: '高薪推荐', icon: 'medal-filled', tone: 'purple', enabled: true }
-  ],
+  shortcuts: [],
   dictionaries: {
     salaryUnits: options(['元/天', '元/小时', '元/月', '面议']),
     payTypes: options(['压一付一', '月结', '完工结算', '公司直发', '面议']),
-    accommodation: options(['管吃住', '管住不管吃', '不管吃住', '面议']),
+    accommodation: options(['包吃住', '仅包住', '不包', '面议', '仅包吃']),
     travel: options(['报销往返', '报销单程', '不报销', '面议']),
+    medicalExamCosts: [
+      { value: 'employer', label: '招工方承担' },
+      { value: 'worker', label: '个人承担' },
+      { value: 'not_needed', label: '无需体检' },
+      { value: 'negotiable', label: '面议' }
+    ],
+    durationUnits: [
+      { value: 'day', label: '天' }, { value: 'month', label: '个月' },
+      { value: 'long_term', label: '长期' }, { value: 'undetermined', label: '待定' }
+    ],
+    jobExperience: [
+      { value: 'any', label: '不限' }, { value: 'lt1', label: '1年以内' },
+      { value: '1to3', label: '1–3年' }, { value: '3to5', label: '3–5年' },
+      { value: '5to8', label: '5–8年' }, { value: 'gte8', label: '8年以上' }
+    ],
+    criminalRecordRequirements: [
+      { value: 'not_required', label: '不要求' }, { value: 'required', label: '需要提供' }
+    ],
     certificates: words(['双证', '单证', '无证', '有证成手', '不限']),
     companyScales: words(['50人以下', '50-200人', '200-500人', '500-1000人', '1000人以上']),
-    reportTypes: options(['虚假信息', '重复信息', '违法信息', '骚扰/诈骗', '其他']),
-    blacklistReasons: options([
-      '欠薪/拖薪',
-      '放鸽子（到现场没活）',
-      '虚假信息（待遇不符）',
-      '态度恶劣/克扣工资',
-      '其他违规'
-    ]),
+    // 1–5 保留历史语义，6 专用于历史黑名单申诉，不用于帖子举报。
+    reportTypes: [
+      { value: 1, label: '虚假信息' },
+      { value: 7, label: '薪资待遇不符' },
+      { value: 8, label: '工作内容/地点不符' },
+      { value: 9, label: '收费/押金/培训贷款' },
+      { value: 10, label: '拖欠工资' },
+      { value: 11, label: '已招满/停止招聘' },
+      { value: 4, label: '骚扰/诈骗' },
+      { value: 2, label: '重复信息' },
+      { value: 3, label: '违法信息' },
+      { value: 5, label: '其他' }
+    ],
     experience: words(['1 年以内', '1-3 年', '3-5 年', '5-8 年', '8 年以上']),
     availability: words(['随时到岗', '一周内', '半个月后', '面议']),
     salaryRanges: [
@@ -45,14 +64,6 @@ const defaults = {
   },
   services: [
     {
-      value: 'realname',
-      label: '实名认证',
-      icon: 'auth',
-      tone: 'green',
-      path: '/pages/mine/certification',
-      enabled: true
-    },
-    {
       value: 'enterprise',
       label: '企业认证',
       icon: 'staff',
@@ -69,14 +80,6 @@ const defaults = {
       enabled: true
     },
     {
-      value: 'support',
-      label: '客服中心',
-      icon: 'headphones',
-      tone: 'purple',
-      path: '/pages/service/index',
-      enabled: true
-    },
-    {
       value: 'applications',
       label: '我的报名',
       icon: 'paperplane',
@@ -84,36 +87,12 @@ const defaults = {
       path: '/pages/mine/myApplications',
       enabled: true
     },
-    {
-      value: 'insurance',
-      label: '保险服务',
-      icon: 'wallet',
-      tone: 'green',
-      path: '/pages/mine/insurance',
-      enabled: true
-    },
-    {
-      value: 'training',
-      label: '在线培训',
-      icon: 'videocam',
-      tone: 'blue',
-      path: '/pages/training/training',
-      enabled: true
-    },
-    {
-      value: 'blacklist',
-      label: '信用查询',
-      icon: 'search',
-      tone: 'orange',
-      path: '/pages/blacklist/query',
-      enabled: true
-    }
   ],
-  faqs: [
-    { q: '发布招工收费吗？', a: '发布免费，审核通过后展示。置顶和刷新费用以操作时提示为准。' },
-    { q: '如何联系招工方？', a: '打开招工详情，点击查看电话。需要积分时会先显示确认提示。' },
-    { q: '如何获得积分？', a: '前往积分与余额页面签到，具体奖励以页面显示为准。' },
-    { q: '如何修改简历？', a: '进入“我的” → “我的简历”，点击编辑，保存后提交审核。' }
-  ]
+  faqs: []
 }
-module.exports = { defaults }
+const fixedDictionaries = ['salaryUnits', 'payTypes', 'accommodation', 'travel', 'reportTypes',
+  'medicalExamCosts', 'durationUnits', 'jobExperience', 'criminalRecordRequirements']
+// 这两组 value 决定金额与工期计算，允许隐藏/恢复，不能创建新的计算单位。
+const systemDictionaries = ['salaryUnits', 'durationUnits']
+const numericDictionaries = ['salaryUnits', 'payTypes', 'accommodation', 'travel', 'reportTypes', 'timeRanges']
+module.exports = { defaults, fixedDictionaries, systemDictionaries, numericDictionaries }

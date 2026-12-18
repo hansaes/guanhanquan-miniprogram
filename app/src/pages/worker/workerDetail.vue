@@ -51,17 +51,18 @@
     <view v-if="!worker && !loading" class="empty-page">简历不存在或已关闭</view>
 
     <view class="bottom-bar" v-if="worker">
-      <button role="button" class="primary" @tap="contactWorker">联系 TA</button>
+      <button role="button" class="primary" :disabled="contacting || !worker.contactAvailable" :loading="contacting" @tap="contactWorker">{{ !worker.contactAvailable ? '暂未开放联系方式' : worker.contactUnlocked ? '拨打电话' : '查看电话 · ' + worker.unlockCost + '积分' }}</button>
     </view>
   </view>
 </template>
 
 <script>
 import api from '@/api/index.js'
+import { contactWorker as unlockWorker } from '@/utils/worker-contact'
 
 export default {
   data() {
-    return { id: '', worker: null, reviews: [], loading: false, average: 0 }
+    return { id: '', worker: null, reviews: [], loading: false, average: 0, contacting: false }
   },
   onLoad(options) {
     this.id = options.id || ''
@@ -89,13 +90,14 @@ export default {
         this.reviews = []
       }
     },
-    contactWorker() {
-      const phone = this.worker.contactPhone || ''
-      if (!phone || phone.indexOf('*') >= 0) {
-        uni.showToast({ title: '请以雇主身份登录并完成企业认证后查看', icon: 'none' })
-        return
-      }
-      uni.makePhoneCall({ phoneNumber: phone })
+    async contactWorker() {
+      if (this.contacting) return
+      this.contacting = true
+      try {
+        const contact = await unlockWorker(this.worker)
+        if (contact) Object.assign(this.worker, contact)
+      } catch (e) { /* 请求层展示错误 */ }
+      finally { this.contacting = false }
     }
   }
 }
