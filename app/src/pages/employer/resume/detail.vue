@@ -36,7 +36,10 @@
             </view>
           </view>
           <view class="avatar-wrap">
-            <image class="avatar" :src="resumeInfo.avatar || '/static/img/default-avatar.png'" mode="aspectFill"></image>
+            <view class="avatar ui-avatar">
+              <image v-if="resumeInfo.avatar" :src="resumeInfo.avatar" mode="aspectFill" />
+              <uni-icons v-else type="person-filled" size="36" color="#7c94bd" />
+            </view>
           </view>
         </view>
         

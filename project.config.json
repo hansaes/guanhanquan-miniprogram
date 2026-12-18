@@ -1,9 +1,10 @@
 {
-  "description": "核电海工小程序：miniprogramRoot 指向编译产物，cloudfunctionRoot 指向云函数源码",
+  "description": "核电海工小程序正式版",
   "packOptions": {
     "ignore": [
       { "type": "folder", "value": "cloudfunctions" },
       { "type": "file", "value": "static/img/default/shili.png" },
+      { "type": "file", "value": "static/img/default-avatar.png" },
       { "type": "file", "value": "static/img/share.png" },
       { "type": "suffix", "value": ".map" }
     ],
@@ -19,7 +20,7 @@
     ]
   },
   "setting": {
-    "urlCheck": false,
+    "urlCheck": true,
     "es6": true,
     "enhance": false,
     "postcss": true,
@@ -63,7 +64,7 @@
   "appid": "wx54229608cdcd1f83",
   "projectname": "核电海工",
   "cloudfunctionRoot": "cloudfunctions/",
-  "miniprogramRoot": "app/dist/build/mp-weixin/",
+  "miniprogramRoot": "app/dist/production/mp-weixin/",
   "condition": {},
   "editorSetting": {
     "tabIndent": "insertSpaces",

@@ -6,7 +6,10 @@
 
     <view v-if="worker" class="content">
       <view class="card head">
-        <image class="avatar" :src="worker.avatar || '/static/img/default-avatar.png'" mode="aspectFill" />
+        <view class="avatar ui-avatar">
+          <image v-if="worker.avatar" :src="worker.avatar" mode="aspectFill" />
+          <uni-icons v-else type="person-filled" size="36" color="#7c94bd" />
+        </view>
         <view class="head-info">
           <view class="name-row">
             <text class="name">{{ worker.name }}</text>

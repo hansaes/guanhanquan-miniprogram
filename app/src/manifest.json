@@ -50,6 +50,7 @@
     "quickapp" : {},
     /* 快应用特有相关 */
     "mp-weixin" : {
+        "lazyCodeLoading" : "requiredComponents",
         "requiredPrivateInfos" : ["getLocation"],
         "permission" : {
             "scope.userLocation" : {
@@ -70,6 +71,7 @@
             "ignore" : [
                 { "type" : "folder", "value" : "cloudfunctions" },
                 { "type" : "file", "value" : "static/img/default/shili.png" },
+                { "type" : "file", "value" : "static/img/default-avatar.png" },
                 { "type" : "file", "value" : "static/img/share.png" },
                 { "type" : "suffix", "value" : ".map" }
             ],

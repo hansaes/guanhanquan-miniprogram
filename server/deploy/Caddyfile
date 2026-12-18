@@ -1,0 +1,30 @@
+{
+	# Nginx owns port 80 and redirects this host after TLS is ready.
+	auto_https disable_redirects
+}
+
+api.xiamenrencai.cn {
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+
+	@restricted path /api/admin /api/admin/* /api/auth/dev-login /api/auth/debug-login
+	handle @restricted {
+		respond 404
+	}
+
+	handle /api/* {
+		request_body {
+			max_size 6MiB
+		}
+		reverse_proxy 127.0.0.1:3001 {
+			header_up X-Real-IP {remote_host}
+		}
+	}
+
+	handle {
+		respond 404
+	}
+}

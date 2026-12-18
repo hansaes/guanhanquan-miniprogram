@@ -4,8 +4,9 @@
 部署前在 Nginx 模板和环境配置中替换为实际地址和账号。
 后台使用独立随机路径，入口与登录凭据保存在本机受保护的 `.local/` 目录。
 
-服务器使用 Node.js 22、PostgreSQL 17、Nginx 和 systemd。API 监听
-`127.0.0.1:3001`，PostgreSQL 仅监听本机，公网通过 Nginx 的 80 端口访问。
+服务器使用 Node.js 22、PostgreSQL 17、Nginx、Caddy 和 systemd。API 监听
+`127.0.0.1:3001`，PostgreSQL 仅监听本机。Caddy 在 443 端口提供小程序 HTTPS，
+Nginx 在 80 端口处理管理后台、联调入口和 API 域名的 HTTPS 跳转。
 后台根路径及常见管理路径返回 404；管理员接口仍须登录令牌，登录有按 IP 限流
 和连续错误密码锁定。随机路径只减少入口暴露，权限控制由服务端负责。
 
@@ -28,9 +29,9 @@ Nginx 模板 `nginx-http.conf` 中的 `__ADMIN_PATH__` 必须替换为实际随�
 NODE_ENV=production
 HOST=127.0.0.1
 PORT=3001
-PUBLIC_BASE_URL=http://192.0.2.1/api
+PUBLIC_BASE_URL=https://api.xiamenrencai.cn/api
 CORS_ORIGINS=http://192.0.2.1,http://admin.example.com
-ALLOW_INSECURE_HTTP=true
+ALLOW_INSECURE_HTTP=false
 UPLOAD_DIR=/var/lib/guanhanquan/uploads
 ADMIN_INIT_USERNAME=example_admin
 ```
@@ -58,7 +59,7 @@ VITE_ROUTER_HISTORY=hash,/<随机路径>/
 
 分别在 `app` 目录执行 `npm run build:mp-weixin`，在 `admin` 目录执行
 `npm run typecheck`、`npm run build`。管理员页面通过同源 `/api` 请求接口。
-小程序正式产物为 `app/dist/production/mp-weixin/`，在微信开发者工具中导入该目录上传；根目录微信项目的 `app/dist/build/mp-weixin/` 保留给独立测试环境。正式后台产物为 `admin/dist/`，测试后台 `npm run build:debug` 的产物为 `admin/dist-debug/`。
+微信开发者工具导入仓库根目录即可预览和上传正式产物 `app/dist/production/mp-weixin/`。联调时单独导入 `app/dist/build/mp-weixin/`。正式后台产物为 `admin/dist/`，测试后台 `npm run build:debug` 的产物为 `admin/dist-debug/`。
 
 ## 管理内容与图片
 
@@ -72,16 +73,27 @@ VITE_ROUTER_HISTORY=hash,/<随机路径>/
 一个小程序用户或一个管理员。图片落盘到持久化目录，业务字段保存稳定文件 ID，
 API 返回短期签名链接。启用的轮播和课程封面可供小程序读取，私有附件仍检查权限。
 
-## 真机与域名切换
+## Caddy 与微信 HTTPS
 
-HTTP/IP 用于当前联调，微信开发者工具需开启“不校验合法域名、TLS 版本及 HTTPS
-证书”，手机使用真机调试/调试模式。真实微信登录仍需手机取得有效 `wx.login` code。
-发布前配置 HTTPS 和小程序合法域名，不能将 HTTP/IP 作为正式上线配置。
+`api.xiamenrencai.cn` 解析到服务器，公网 TCP 443 由 Caddy 独占。
+使用 [Caddy 官方软件包](https://caddyserver.com/docs/install) 和本目录的
+`Caddyfile`。在已有 Nginx 的机器上安装时，先用 `sudo systemctl mask --runtime caddy.service`
+阻止默认站点抢占 80，安装完成并写好配置后再解除临时屏蔽。
+`nginx-api-https.conf` 仅供单独使用 Nginx 的部署参考，与 Caddy 互斥。
 
-小程序统一使用 `api.xiamenrencai.cn`。在腾讯云确认该域名的备案接入状态，
-将匹配的证书链和私钥安装至 `nginx-api-https.conf` 指定的位置，或将模板路径
-改为实际证书路径。启用该 HTTPS 站点，执行 `nginx -t` 后重载，在安全组及
-防火墙允许 HTTPS 443。该站点仅转发 `/api/` 下的小程序接口，管理后台继续使用自己的入口。
+```sh
+sudo install -m 0644 Caddyfile /etc/caddy/Caddyfile
+sudo -Hu caddy caddy validate --config /etc/caddy/Caddyfile
+sudo systemctl unmask --runtime caddy.service
+sudo systemctl enable --now caddy
+sudo systemctl reload caddy
+curl -fsS https://api.xiamenrencai.cn/api/content/ui
+```
+
+Caddy 通过 TCP 443 的 TLS-ALPN-01 申请和续签证书。保留 `caddy` 用户的
+`/var/lib/caddy` 数据目录。HTTPS 验证通过后，按 `nginx-http.conf` 中 API
+域名的 `server` 块配置 308 跳转，执行 `sudo nginx -t && sudo systemctl reload nginx`。
+保留现场后台和测试站点的路径与配置。HTTPS 仅代理 `/api/*`，管理接口和调试登录返回 404。
 
 正式服务的 `PUBLIC_BASE_URL` 设为 `https://api.xiamenrencai.cn/api`，
 `ALLOW_INSECURE_HTTP` 设为 `false`，重启 API 后新返回的文件链接使用同一域名。
@@ -97,9 +109,11 @@ downloadFile 合法域名。用公网访问 `https://api.xiamenrencai.cn/api/con
 ## 运维与验证
 
 ```sh
-sudo systemctl status guanhanquan-api nginx postgresql
+sudo systemctl status guanhanquan-api caddy nginx postgresql
+sudo journalctl -u caddy -n 30 --no-pager
 sudo journalctl -u guanhanquan-api -n 50 --no-pager
-curl -fsS http://192.0.2.1/health
+curl -fsS http://127.0.0.1:3001/health
+curl -fsS https://api.xiamenrencai.cn/api/banners/list
 sudo nginx -t
 ```
 

@@ -4,13 +4,15 @@ const fs = require('node:fs')
 const path = require('node:path')
 const vm = require('node:vm')
 
-function runtime({ debug = true, platform = 'android', enableDebug = false, h5 = false } = {}) {
+function runtime({ debug = true, platform = 'android', enableDebug = false, h5 = false, version = 'develop' } = {}) {
   const requests = [], modals = [], toasts = [], warnings = []
   const context = vm.createContext({
-    HTTP_API_BASE: 'http://test/api', DEV_API_BASE: '', DEBUG_SESSION_KEY: 'session-secret', API_TIMEOUT: 15000,
+    HTTP_API_BASE: debug ? 'http://test/api' : 'https://api.example.com/api', DEV_API_BASE: '', DEBUG_SESSION_KEY: debug ? 'session-secret' : '', API_TIMEOUT: 15000,
+    __MP_BUILD_ID__: 'TESTBUILD',
     isDebugSessionEnabled: () => debug,
     console: { warn: (...args) => warnings.push(args) },
     wx: {
+      getAccountInfoSync: () => ({ miniProgram: { envVersion: version } }),
       getAppBaseInfo: () => ({ enableDebug }),
       getDeviceInfo: () => ({ platform }),
       setEnableDebug() { throw new Error('Must not change the phone debug setting') }
@@ -27,9 +29,9 @@ function runtime({ debug = true, platform = 'android', enableDebug = false, h5 =
     .replace(/^import[\s\S]*?from ['"][^'"]+['"]/gm, '').replace(/^export /gm, '')
   if (h5) source = source.replace(/\/\/ #ifdef MP-WEIXIN[\s\S]*?\/\/ #endif/g, '')
   vm.runInContext(source, context)
-  const fail = async (detail, method = 'GET', endpoint = '/content/ui') => {
+  const fail = async (detail, method = 'GET', endpoint = '/content/ui', errno = 600001) => {
     const pending = context.callApi(endpoint, method, { privateField: 'not-for-logging' })
-    requests.at(-1).fail({ errMsg: detail, errno: 600001 })
+    requests.at(-1).fail({ errMsg: detail, errno })
     return assert.rejects(pending, err => err.reported && err.networkError && err.errMsg === detail)
   }
   return { context, requests, modals, toasts, warnings, fail }
@@ -55,10 +57,61 @@ test('explicit domain errors explain the configuration and never silently retry 
 })
 
 test('production domain failures request configuration repair without test instructions', async () => {
-  const r = runtime({ debug: false })
+  const r = runtime({ debug: false, version: 'release' })
   await r.fail('request:fail url not in domain list')
   assert.match(r.modals[0].content, /服务器域名和 HTTPS/)
-  assert.doesNotMatch(r.modals[0].content, /打开调试/)
+  assert.doesNotMatch(r.modals[0].content, /打开调试|api\.example|600001/)
+})
+
+for (const [detail, expected] of [
+  ['request:fail Error Domain=NSURLErrorDomain Code=-1001 "The request timed out." NSErrorFailingURLStringKey=https://api.example.com/api/content/ui', '请求超时，请重试'],
+  ['request:fail net::ERR_NAME_NOT_RESOLVED URL=https://api.example.com/api/content/ui', '域名解析失败，请检查网络'],
+  ['request:fail SSL handshake failed URL: https://api.example.com/api/content/ui', '安全连接失败，请检查网络'],
+  ['request:fail offline url=https://api.example.com/api/content/ui', '网络连接失败，请检查网络']
+]) test('an HTTPS URL in a transport error is not a domain rejection: ' + expected, async () => {
+  const r = runtime({ debug: false, version: 'release' })
+  await r.fail(detail)
+  assert.equal(r.modals.length, 0)
+  assert.equal(r.toasts[0].title, expected)
+})
+
+test('trial reports the startup endpoint and native error code without request data', async () => {
+  const r = runtime({ debug: false, version: 'trial' })
+  await r.fail('request:fail url not in domain list https://api.example.com/api/content/ui?token=private-query', 'GET', '/content/ui?token=private-query', 600002)
+  assert.match(r.modals[0].content, /api\.example\.com/)
+  assert.match(r.modals[0].content, /首页配置/)
+  assert.match(r.modals[0].content, /600002/)
+  assert.match(r.modals[0].content, /体验版 TESTBUILD/)
+  assert.doesNotMatch(JSON.stringify([r.modals, r.warnings]), /private-query|private-user-token|session-secret|not-for-logging/)
+})
+
+test('native domain errno identifies a blocked request even without account information or error text', async () => {
+  const r = runtime({ debug: false })
+  r.context.wx.getAccountInfoSync = () => { throw new Error('unavailable') }
+  await r.fail('request:fail', 'GET', '/other/private-id', 600002)
+  assert.match(r.modals[0].content, /微信拦截了请求/)
+  assert.match(r.modals[0].content, /600002/)
+  assert.match(r.modals[0].content, /版本未知 TESTBUILD/)
+  assert.doesNotMatch(r.modals[0].content, /private-id/)
+})
+
+test('a preview of the HTTPS build identifies itself and distinguishes cronet errors from a domain rejection', async () => {
+  const r = runtime({ debug: false, version: 'develop' })
+  await r.fail('request:fail net::ERR_NAME_NOT_RESOLVED')
+  assert.match(r.modals[0].content, /开发版 TESTBUILD/)
+  assert.match(r.modals[0].content, /域名解析失败/)
+  assert.match(r.modals[0].content, /600001/)
+  assert.doesNotMatch(r.modals[0].content, /微信拦截/)
+})
+
+test('trial shows the transport error for a failed banner request and coalesces simultaneous failures', async () => {
+  const r = runtime({ debug: false, version: 'trial' })
+  await Promise.all([r.fail('request:fail net::ERR_CERT_DATE_INVALID url=https://api.example.com', 'GET', '/banners/list'), r.fail('request:fail')])
+  assert.equal(r.modals.length, 1)
+  assert.match(r.modals[0].content, /安全连接失败/)
+  assert.match(r.modals[0].content, /首页轮播/)
+  assert.match(r.modals[0].content, /ERR_CERT_DATE_INVALID/)
+  assert.doesNotMatch(r.modals[0].content, /微信域名校验/)
 })
 
 for (const [reason, message] of [

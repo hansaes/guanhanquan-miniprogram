@@ -12,6 +12,8 @@ export default defineConfig(({ mode }) => {
   }
   return {
     plugins: [uni()],
+    // 微信体验版读不到上传版本号，用构建标记核对真机实际运行的包。
+    define: { __MP_BUILD_ID__: JSON.stringify(Date.now().toString(36).toUpperCase()) },
     optimizeDeps: { include: ['../cloudfunctions/api/contact-text.cjs', '../cloudfunctions/api/birth-month.cjs'] },
     build: { commonjsOptions: { include: [/node_modules/, /(?:contact-text|birth-month)\.cjs$/] } }
   }

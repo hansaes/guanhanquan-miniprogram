@@ -52,15 +52,47 @@ function handleFailure(body, options = {}) {
 let networkNoticeOpen = false
 let lastNetworkNoticeAt = 0
 
+const startupRequests = {
+  '/content/ui': '首页配置',
+  '/banners/list': '首页轮播',
+  '/users/profile': '个人资料',
+  '/jobs/list': '岗位列表'
+}
+
+function networkDetails(path, detail, errno, domainBlocked) {
+  // #ifdef MP-WEIXIN
+  const label = startupRequests[path] || (domainBlocked ? '接口请求' : '')
+  if (!label) return ''
+  let version
+  try {
+    version = wx.getAccountInfoSync().miniProgram.envVersion
+  } catch {}
+  if (version === 'release' || (version === 'develop' && DEBUG_SESSION_KEY)) return ''
+  const environment = { trial: '体验版', develop: '开发版' }[version] || '版本未知'
+  // 只展示公开域名和固定字段，调试地址、用户参数与原始错误均不进入弹窗。
+  const host = HTTP_API_BASE.match(/^https:\/\/([a-z0-9.-]+)(?:\/|$)/i)?.[1] || '测试接口'
+  const code = detail.match(/\bERR_[A-Z0-9_]+\b|\bCode=-?\d+\b/)?.[0]
+  const reason = [label, Number.isInteger(errno) ? errno : null, code].filter(Boolean).join(' · ')
+  return `${reason}\n${host}\n${environment} ${__MP_BUILD_ID__}`
+  // #endif
+  // #ifndef MP-WEIXIN
+  return ''
+  // #endif
+}
+
 function handleNetworkFailure(err, path, method) {
-  const detail = String(err?.errMsg || err?.message || '')
-  const timeout = /timeout|timed out|超时/i.test(detail)
+  // iOS 的 NSErrorFailingURLStringKey 也会带上 https 地址，先移除地址再分类。
+  const detail = String(err?.errMsg || err?.message || '').replace(/https?:\/\/\S+/gi, '[url]')
+  const endpoint = path.split('?')[0]
+  const timeout = /timeout|timed out|timed_out|超时/i.test(detail)
   const offline = /offline|internet.disconnected|network.*unavailable|无网络/i.test(detail)
-  let domainBlocked = /url not in domain list|domain.*not.*allowed|url.*(https|scheme)|不在.*合法域名/i.test(detail)
+  const dns = /ERR_NAME_NOT_RESOLVED|ERR_DNS_|unknownhost|cannot find host|域名解析失败/i.test(detail)
+  const tls = /ERR_CERT_|ERR_SSL_|ssl handshake|ssl hand shake|tls handshake|certificate|证书/i.test(detail)
+  let domainBlocked = err?.errno === 600002 || /url not in domain list|domain (?:is )?not allowed|url (?:must|should) (?:be|start with) https|invalid url scheme|不在.*合法域名/i.test(detail)
   const debugHttp = isDebugSessionEnabled() && /^http:\/\//i.test(HTTP_API_BASE)
   // 扫码预览的手机调试开关独立于开发者工具中的 urlCheck。
   // #ifdef MP-WEIXIN
-  if (debugHttp && !timeout && !offline) {
+  if (debugHttp && !timeout && !offline && !dns && !tls) {
     try {
       const app = wx.getAppBaseInfo()
       const device = wx.getDeviceInfo()
@@ -68,21 +100,27 @@ function handleNetworkFailure(err, path, method) {
     } catch {}
   }
   // #endif
-  const message = domainBlocked
-    ? (debugHttp ? '请在手机开启调试后重新进入' : '接口域名未通过微信校验')
-    : timeout ? '请求超时，请重试' : '网络连接失败，请检查网络'
+  let message = '网络连接失败，请检查网络'
+  if (domainBlocked) message = debugHttp ? '请在手机开启调试后重新进入' : '接口域名未通过微信校验'
+  else if (timeout) message = '请求超时，请重试'
+  else if (dns) message = '域名解析失败，请检查网络'
+  else if (tls) message = '安全连接失败，请检查网络'
   const error = Object.assign(new Error(message), err, { message, networkError: true, reported: true })
-  // 只记录请求路径和原生原因，不记录请求数据、登录密钥或令牌。
-  console.warn('[API request failed]', method, path.split('?')[0], detail.replace(/https?:\/\/\S+/g, '[url]'))
+  console.warn('[API request failed]', method, endpoint, err?.errno, detail)
   if (!networkNoticeOpen && Date.now() - lastNetworkNoticeAt >= 3000) {
     lastNetworkNoticeAt = Date.now()
-    if (domainBlocked) {
+    const diagnostic = networkDetails(endpoint, detail, err?.errno, domainBlocked)
+    if (domainBlocked || diagnostic) {
+      let content = message
+      if (domainBlocked) {
+        content = debugHttp
+          ? '当前测试接口使用 HTTP。请在右上角“…”中选择“开发调试 / 打开调试”，退出小程序后重新扫码。'
+          : '微信拦截了请求，请联系管理员检查服务器域名和 HTTPS 配置。'
+      }
       networkNoticeOpen = true
       uni.showModal({
-        title: debugHttp ? '需要开启手机调试' : '接口连接失败',
-        content: debugHttp
-          ? '当前测试接口使用 HTTP。请在右上角“…”中选择“开发调试 / 打开调试”，退出小程序后重新扫码。'
-          : '当前接口未通过微信域名校验，请联系管理员检查服务器域名和 HTTPS 配置。',
+        title: domainBlocked && debugHttp ? '需要开启手机调试' : '接口连接失败',
+        content: diagnostic ? `${content}\n${diagnostic}` : content,
         showCancel: false,
         confirmText: '知道了',
         complete() { networkNoticeOpen = false }

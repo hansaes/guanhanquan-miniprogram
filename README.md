@@ -36,11 +36,11 @@ docs/               UI 规范、验收记录、后端接入与架构决策
 # 1. 起本地 API（跑的是云函数同一套 handler + 内存数据库，自带演示数据）
 node scripts/dev-api.cjs          # http://localhost:3001/api
 
-# 2. 编译小程序（注入本地 API 地址）
+# 2. 启动小程序开发构建（注入本地 API 地址）
 cd app && npm install
-VITE_LOCAL_API=http://localhost:3001/api npm run build:mp-weixin
+VITE_API_BASE= VITE_LOCAL_API=http://localhost:3001/api npm run dev:mp-weixin
 
-# 3. 微信开发者工具导入仓库根目录（测试号即可），编译预览
+# 3. 微信开发者工具导入 app/dist/dev/mp-weixin/，编译预览
 ```
 
 运营后台：
@@ -71,7 +71,9 @@ node cloudfunctions/api/test/management.test.js
 
 手机网页演示版的地址、独立测试账号和部署方式见 [手机网页演示版](docs/手机网页演示版.md)。在 `app` 目录执行 `npm run build:h5:demo` 构建到 `app/dist/demo/h5/`。
 
-小程序正式构建输出到 `app/dist/production/mp-weixin/`，正式上传时单独导入该目录。调试构建 `npm run build:mp-weixin:debug` 输出到 `app/dist/build/mp-weixin/`，供仓库根目录的微信项目使用，两者互不覆盖。测试后台 `pnpm build:debug` 输出到 `admin/dist-debug/`，正式后台输出到 `admin/dist/`。
+微信开发者工具导入仓库根目录，默认使用正式版。先在 `app` 目录执行 `npm run build:mp-weixin`，再从根目录项目预览、上传。正式产物位于 `app/dist/production/mp-weixin/`，连接生产 API，并开启域名校验。
+
+需要独立测试账号时，在 `app` 目录执行 `npm run build:mp-weixin:debug`，单独导入 `app/dist/build/mp-weixin/`。测试后台 `pnpm build:debug` 的产物为 `admin/dist-debug/`，正式后台产物为 `admin/dist/`。
 
 ```powershell
 Set-Location app
